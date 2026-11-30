@@ -72,6 +72,7 @@ first sync of a long history:
   and `--extra-reserve` still work as older names.
 - Opening or refocusing a page starts the same quick sync (no history pass) when the last one finished over 15 minutes ago
   and fewer than 900 of Strava's 1,000 daily calls are spent (by the same tally the reserve uses), so a heavy backfill day keeps its calls for a deliberate Sync.
+- `MILES_ICON_DIR` names a directory whose `icon.svg`, `apple-touch-icon.png` (180 px) and `icon-512.png` replace the bundled app icons, file by file.
 - The first interactive sync asks once for your max heart rate (Enter to skip). Set it later —
   or set a personal long-run distance floor — with `uv run miles-sync --max-hr 185` /
   `--long-run-floor 14` (updates the profile, rebuilds derived values, and exits; no Strava calls).

@@ -148,3 +148,13 @@ def test_sync_status_says_whether_opening_a_page_should_sync(
     monkeypatch.setattr(api.sync, "PROGRESS", progress)
 
     assert TestClient(api.app).get("/api/sync/status").json()["sync_on_open"] is expected
+
+
+def test_icons_serve_the_override_directory_file_else_the_bundled_one(monkeypatch, tmp_path):
+    (tmp_path / "icon.svg").write_text("<svg>custom</svg>")
+    monkeypatch.setenv("MILES_ICON_DIR", str(tmp_path))
+    client = TestClient(api.app)
+
+    assert client.get("/icons/icon.svg").text == "<svg>custom</svg>"
+    assert client.get("/icons/icon-512.png").content.startswith(b"\x89PNG")
+    assert client.get("/icons/other.svg").status_code == 404

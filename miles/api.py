@@ -17,7 +17,7 @@ import uvicorn
 from typing_extensions import NotRequired, TypedDict
 
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.responses import Response
 from starlette.types import Scope
@@ -1662,6 +1662,20 @@ class SyncStatusResponse(sync.SyncStatus):
 def sync_status() -> SyncStatusResponse:
     with db.connection() as conn:
         return SyncStatusResponse(**sync.PROGRESS.snapshot(), sync_on_open=sync.sync_on_open(conn))
+
+
+ICON_DIR_ENV = "MILES_ICON_DIR"
+_ICON_FILES = {"icon.svg", "apple-touch-icon.png", "icon-512.png"}
+
+
+@app.get("/icons/{name}")
+def app_icon(name: str) -> FileResponse:
+    """A bundled icon, or the file of the same name in $MILES_ICON_DIR when present."""
+    if name not in _ICON_FILES:
+        raise HTTPException(status_code=404)
+    override = Path(os.environ.get(ICON_DIR_ENV, "")) / name
+    path = override if os.environ.get(ICON_DIR_ENV) and override.is_file() else _STATIC / "icons" / name
+    return FileResponse(path, headers={"Cache-Control": "no-cache"})
 
 
 # Must precede the catch-all static mount below.

@@ -28,6 +28,13 @@ RECENT_RUN_LAP_COUNT = 10
 # An incremental sync lists activities this far before the newest stored one.
 INCREMENTAL_LOOKBACK = timedelta(days=30)
 
+# A page opened or refocused starts a sync only when the last one finished
+# longer ago than this and the day's Strava calls used are under the cap,
+# which keeps the rest of a heavy backfill day for a deliberate Sync.
+SYNC_ON_OPEN_MIN_AGE = timedelta(minutes=15)
+SYNC_ON_OPEN_MAX_DAILY_CALLS = 900
+STRAVA_DAILY_LIMIT = 1000
+
 # meta keys written by every run, read by the health check and /metrics.
 META_LAST_SUCCESS = "last_sync_at"
 META_LAST_FAILURE = "last_sync_failed_at"
@@ -542,6 +549,19 @@ def _run_in_background(history: bool) -> None:
     except Exception as e:
         _logger.exception("Background sync failed")
         PROGRESS.fail(describe_error(e))
+
+
+def sync_on_open(conn: sqlite3.Connection) -> bool:
+    """Whether a page that was just opened should start a sync: none running,
+    the last one finished over SYNC_ON_OPEN_MIN_AGE ago (or never ran), and
+    fewer than SYNC_ON_OPEN_MAX_DAILY_CALLS of today's Strava calls spent."""
+    if PROGRESS.status == "running":
+        return False
+    last = db.get_last_sync_at(conn)
+    if last and datetime.now(timezone.utc) - datetime.fromisoformat(last) <= SYNC_ON_OPEN_MIN_AGE:
+        return False
+    left = strava_client.daily_calls_remaining()
+    return left is None or STRAVA_DAILY_LIMIT - left < SYNC_ON_OPEN_MAX_DAILY_CALLS
 
 
 def start_background(history: bool) -> bool:

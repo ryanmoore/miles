@@ -168,7 +168,12 @@ function renderNav() {
     setSync("↻ Sync", "↻ Sync", { disabled: false });
   }
 
-  async function startSync() {
+  // A sync the page started itself reloads only when it brought new activities,
+  // so returning to a page doesn't throw away what the athlete was reading.
+  let autoSync = false;
+
+  async function startSync(auto = false) {
+    autoSync = auto === true;
     setSync("↻ Syncing…", "↻ …");
     try {
       const res = await fetch("/api/sync", { method: "POST" });
@@ -195,7 +200,8 @@ function renderNav() {
       } else if (data.status === "done") {
         const n = data.new_activities || 0;
         setSync(n > 0 ? `✓ ${n} new` : "✓ up to date", n > 0 ? `✓ ${n} new` : "✓");
-        setTimeout(() => { location.reload(); }, 2000);
+        if (n > 0 || !autoSync) setTimeout(() => { location.reload(); }, 2000);
+        else setTimeout(resetSync, 2000);
       } else {
         resetSync();
       }
@@ -208,21 +214,28 @@ function renderNav() {
   for (const b of syncBtns) b.addEventListener("click", startSync);
   header.insertBefore(syncBtn, nav);
 
-  // Resume the polling state on a fresh page load if a sync kicked off from
-  // another tab/page is still running — otherwise navigating away loses the
-  // indicator until the next click.
-  (async function resumeSyncStatus() {
+  // On a page load or return to the foreground: resume the indicator if a sync
+  // started elsewhere is still running, else start one when the server says
+  // the record is stale and the Strava budget allows.
+  async function syncOnOpen() {
+    if (syncBtn.disabled) return;
     try {
       const res = await fetch("/api/sync/status");
       const data = await res.json();
       if (data.status === "running") {
         showRunning(data);
         setTimeout(pollSync, 1000);
+      } else if (data.sync_on_open) {
+        startSync(true);
       }
     } catch {
       // Leave the button at its idle label; the next click will surface any error.
     }
-  })();
+  }
+  syncOnOpen();
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") syncOnOpen();
+  });
   // --- end sync button ---
 
   // Workbook is a utility page (collected one-off analyses), not a primary

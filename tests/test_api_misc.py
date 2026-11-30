@@ -1,7 +1,10 @@
+from contextlib import nullcontext
+from datetime import datetime, timedelta, timezone
+
 import pytest
 from fastapi.testclient import TestClient
 
-from miles import api
+from miles import api, db
 
 
 def _clear_tile_env(monkeypatch):
@@ -115,3 +118,33 @@ def test_activity_filters_lists_what_exists(monkeypatch):
     ]
     assert sorted((t["run_type"], t["count"]) for t in body["run_types"]) == [("easy", 1), ("workout", 1)]
     assert (body["first_month"], body["last_month"]) == ("2026-07", "2026-10")
+
+
+@pytest.mark.parametrize(
+    "minutes_ago, daily_left, running, expected",
+    [
+        (None, 500, False, True),
+        (16, 500, False, True),
+        (14, 500, False, False),
+        (16, 101, False, True),
+        (16, 100, False, False),
+        (16, None, False, True),
+        (16, 500, True, False),
+    ],
+    ids=["never synced", "stale", "fresh", "under the call cap", "at the call cap", "allowance unknown", "already running"],
+)
+def test_sync_status_says_whether_opening_a_page_should_sync(
+    monkeypatch, conn, strava_allowance, minutes_ago, daily_left, running, expected
+):
+    if minutes_ago is not None:
+        stamp = (datetime.now(timezone.utc) - timedelta(minutes=minutes_ago)).isoformat()
+        db.set_meta(conn, "last_sync_at", stamp)
+        conn.commit()
+    strava_allowance(daily=daily_left)
+    monkeypatch.setattr(api.db, "connection", lambda: nullcontext(conn))
+    progress = api.sync.SyncProgress()
+    if running:
+        progress.start()
+    monkeypatch.setattr(api.sync, "PROGRESS", progress)
+
+    assert TestClient(api.app).get("/api/sync/status").json()["sync_on_open"] is expected

@@ -70,6 +70,8 @@ first sync of a long history:
   takes the last calls of the 15-minute window, waiting for the next one instead. Turn the
   history pass off with `--no-history` or `MILES_SYNC_HISTORY=0`. `--extra`, `--extra-limit`,
   and `--extra-reserve` still work as older names.
+- Opening or refocusing a page starts the same quick sync (no history pass) when the last one finished over 15 minutes ago
+  and fewer than 900 of Strava's 1,000 daily calls are spent (by the same tally the reserve uses), so a heavy backfill day keeps its calls for a deliberate Sync.
 - The first interactive sync asks once for your max heart rate (Enter to skip). Set it later —
   or set a personal long-run distance floor — with `uv run miles-sync --max-hr 185` /
   `--long-run-floor 14` (updates the profile, rebuilds derived values, and exits; no Strava calls).

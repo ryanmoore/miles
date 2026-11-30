@@ -1654,9 +1654,14 @@ def trigger_sync(history: bool = False) -> SyncTriggerResponse:
     return SyncTriggerResponse(status="started" if sync.start_background(history) else "running")
 
 
+class SyncStatusResponse(sync.SyncStatus):
+    sync_on_open: bool  # the server's call on whether a page that just opened should start a sync
+
+
 @app.get("/api/sync/status")
-def sync_status() -> sync.SyncStatus:
-    return sync.PROGRESS.snapshot()
+def sync_status() -> SyncStatusResponse:
+    with db.connection() as conn:
+        return SyncStatusResponse(**sync.PROGRESS.snapshot(), sync_on_open=sync.sync_on_open(conn))
 
 
 # Must precede the catch-all static mount below.

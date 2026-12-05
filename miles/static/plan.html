@@ -248,34 +248,58 @@
     .plan-view .plan-slot.slot-race .plan-slot-num { color: var(--good); }
     .plan-view .plan-slot.slot-supplementary { border-color: var(--kind); }
     .plan-view .plan-slot.slot-supplementary .plan-slot-num { color: var(--kind); }
+    .plan-view .plan-slot.past-open .plan-slot-num { color: var(--past-open); }
     .plan-view .plan-slot.state-done { border-style: solid; background: color-mix(in srgb, var(--kind) 16%, var(--surface)); }
     .plan-view .plan-slot.state-skipped { opacity: 0.5; text-decoration: line-through; }
     .plan-view .plan-slot.slot-ghost { border-style: dotted; opacity: 0.55; }
     .plan-view .mcal-slot.ghost { opacity: 0.55; }
     .plan-view .mcal-slot.state-skipped { opacity: 0.5; text-decoration: line-through; }
 
-    /* Supplementary session: checklist and its move/skip actions. Every tap target is at least 44px tall. */
-    .plan-view .sess { margin: 0.5rem 0; padding: 0.5rem 0; border-top: 1px solid var(--gridline); }
-    .plan-view .sess-head { display: flex; align-items: baseline; gap: 0.5rem; font-size: 0.6875rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; }
-    .plan-view .sess-when { color: var(--muted); font-weight: 500; text-transform: none; letter-spacing: 0; }
-    .plan-view .sess-badge { margin-left: auto; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+    /* Supplementary session: a dense line that expands to its checklist. Every tap target is at least 44px tall. */
+    .plan-view { --past-open: color-mix(in srgb, var(--series-3) 75%, var(--muted)); }
+    .plan-view .sess-list { margin-top: 0.5rem; border-top: 1px solid var(--gridline); }
+    .plan-view .sess { border-bottom: 1px solid var(--gridline); }
+    .plan-view .sess-line { display: flex; align-items: center; gap: 0.5rem; min-height: 44px; cursor: pointer; list-style: none; font-size: 0.9375rem; }
+    .plan-view .sess-line::-webkit-details-marker, .plan-view .sess-btn::-webkit-details-marker, .plan-view .cu-sum::-webkit-details-marker { display: none; }
+    .plan-view .sess-title { font-weight: 600; color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .plan-view .sess-from { font-size: 0.75rem; color: var(--muted); white-space: nowrap; }
+    .plan-view .sess-badge { margin-left: auto; font-size: 0.8125rem; color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .plan-view .sess-line::after, .plan-view .cu-sum::after { content: '›'; color: var(--muted); transition: transform 0.15s; }
+    .plan-view .sess[open] > .sess-line::after, .plan-view .cu[open] > .cu-sum::after { transform: rotate(90deg); }
     .plan-view .sess.state-done .sess-badge { color: var(--good); }
-    .plan-view .sess-title { font-size: 1rem; font-weight: 650; color: var(--text); margin: 0.125rem 0; }
     .plan-view .sess.state-skipped .sess-title, .plan-view .sess.state-skipped .sess-items { opacity: 0.5; text-decoration: line-through; }
     .plan-view .sess-item { display: flex; align-items: center; gap: 0.625rem; min-height: 44px; font-size: 0.9375rem; cursor: pointer; }
     .plan-view .sess-item input { width: 22px; height: 22px; flex-shrink: 0; accent-color: var(--accent); }
     .plan-view .sess-item input:checked + .sess-name { color: var(--muted); text-decoration: line-through; }
     .plan-view .sess-amt { margin-left: auto; color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
-    .plan-view .sess-actions { display: flex; flex-wrap: wrap; gap: 0.375rem; margin-top: 0.25rem; }
+    .plan-view .sess-actions { display: flex; flex-wrap: wrap; gap: 0.375rem; margin: 0.25rem 0 0.5rem; }
     .plan-view .sess-btn {
       display: inline-flex; align-items: center; min-height: 44px; padding: 0 0.75rem; font: inherit; font-size: 0.8125rem;
       color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 6px; cursor: pointer; list-style: none;
     }
     .plan-view .sess-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
-    .plan-view .sess-other summary::-webkit-details-marker { display: none; }
+    .plan-view .sess-more { margin-bottom: 0.5rem; }
+    .plan-view .sess-more > summary { color: var(--text-secondary); }
+    .plan-view .sess-more[open] > summary { margin-bottom: 0.375rem; }
     .plan-view .sess-other[open] { flex-basis: 100%; }
     .plan-view .sess-date { min-height: 44px; margin-top: 0.25rem; font: inherit; }
-    .sess-toast { position: fixed; left: 50%; bottom: 5rem; transform: translateX(-50%); z-index: 50; padding: 0.625rem 1rem; border-radius: 8px; background: var(--series-6); color: #fff; font-size: 0.875rem; }
+
+    /* Catch-up: earlier sessions with nothing recorded, one summary line until opened. */
+    .plan-view .cu { margin-top: 0.25rem; }
+    .plan-view .cu-sum { display: flex; align-items: center; justify-content: space-between; min-height: 44px; cursor: pointer; list-style: none; font-size: 0.875rem; color: var(--text-secondary); }
+    .plan-view .cu-day-head { margin-top: 0.5rem; font-size: 0.6875rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+    .plan-view .cu-row { padding: 0.25rem 0 0.5rem; border-bottom: 1px solid var(--gridline); }
+    .plan-view .cu-title { display: flex; align-items: center; gap: 0.5rem; min-height: 32px; font-weight: 600; font-size: 0.9375rem; }
+    .plan-view .cu-title small { font-weight: 400; color: var(--text-secondary); font-size: 0.8125rem; }
+    .plan-view .cu-actions { display: flex; flex-wrap: wrap; gap: 0.375rem; }
+    .plan-view .cu-day.state-done { background: color-mix(in srgb, var(--good) 18%, var(--surface)); border-color: var(--good); }
+    .plan-view .cu-day.state-skipped { opacity: 0.5; text-decoration: line-through; }
+    .plan-view .cu-some > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-size: 0.8125rem; color: var(--text-secondary); }
+    .plan-view .cu-end { margin-top: 0.5rem; }
+
+    .sess-toast { position: fixed; left: 50%; bottom: 5rem; transform: translateX(-50%); z-index: 100; max-width: calc(100% - 2rem); display: flex; align-items: center; padding: 0 0.5rem 0 1rem; min-height: 44px; border-radius: 8px; background: var(--text); color: var(--surface); font-size: 0.875rem; }
+    .sess-toast.error { background: var(--series-6); color: #fff; padding: 0.625rem 1rem; }
+    .sess-toast button { min-height: 44px; padding: 0 0.5rem; background: none; border: 0; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
 
     .plan-view .cal-day { cursor: pointer; }
 
@@ -438,6 +462,14 @@
     .plan-view .day-chip.done { background: color-mix(in srgb, var(--chip-color) 16%, var(--surface)); }
     .plan-view .day-chip.today { border-width: 2px; box-shadow: 0 0 0 2px color-mix(in srgb, var(--chip-color) 30%, transparent); }
     .plan-view .day-chip.upcoming { border-style: dashed; }
+    .plan-view .day-chip-dots { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; margin-top: 4px; }
+    .plan-view .sess-dot { display: inline-block; width: 9px; height: 9px; box-sizing: border-box; border-radius: 50%; border: 1.5px solid var(--kind); }
+    .plan-view .sess-dot.done { background: var(--kind); }
+    .plan-view .sess-dot.partial { background: linear-gradient(90deg, var(--kind) 50%, transparent 50%); }
+    .plan-view .sess-dot.moved { border-style: dashed; }
+    .plan-view .sess-dot.skipped { background: var(--kind); opacity: 0.3; }
+    .plan-view .sess-legend { display: flex; flex-wrap: wrap; gap: 0 0.75rem; margin-top: 0.25rem; font-size: 0.6875rem; color: var(--muted); }
+    .plan-view .sess-legend .sess-dot { margin-right: 0.25rem; }
 
     .plan-view .week-headline small { font-size: 0.75rem; font-weight: 500; color: var(--muted); }
 
@@ -513,14 +545,19 @@
     }
     .plan-view .day-popover-close {
       position: absolute;
-      top: 0.5rem;
-      right: 0.625rem;
+      top: 0;
+      right: 0;
+      width: 44px;
+      height: 44px;
       background: none;
       border: none;
       font-size: 1.25rem;
       line-height: 1;
       color: var(--muted);
       cursor: pointer;
+    }
+    @media (max-width: 639px) {
+      .plan-view .day-popover { padding-bottom: calc(1.25rem + var(--tabbar-h) + env(safe-area-inset-bottom, 0px)); }
     }
     .plan-view .day-popover-date { font-size: 0.75rem; color: var(--muted); margin-bottom: 0.125rem; }
     .plan-view .day-popover-slot { font-size: 0.6875rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.125rem; }
@@ -793,9 +830,10 @@
     supplementary: 'var(--series-5)',
     rest: 'var(--baseline)',
   };
-  // None of these is a run slot's color. Kinds take them in the order they are
-  // first drawn, so a plan's first five kinds never share one.
-  const KIND_PALETTE = ['var(--series-5)', 'var(--series-2)', 'var(--series-3)', 'var(--series-6)', 'var(--series-7)'];
+  // None of these is a run slot's color, and none is red or pink, which read as
+  // an error. Kinds take them in the order they are first drawn, so a plan's
+  // first four kinds never share one.
+  const KIND_PALETTE = ['var(--series-5)', 'var(--series-2)', 'var(--series-3)', 'var(--series-4)'];
   const KIND_COLORS = new Map();
   function kindColor(kind) {
     if (!KIND_COLORS.has(kind)) KIND_COLORS.set(kind, KIND_PALETTE[KIND_COLORS.size % KIND_PALETTE.length]);
@@ -1050,6 +1088,8 @@
       put(session.effective_date, { ...d, session });
       if (session.effective_date !== d.date) put(d.date, { ...d, session, ghost: true });
     }
+    // Runs list before supplementary sessions, whatever their sequence numbers.
+    for (const arr of m.values()) arr.sort((a, b) => (a.slot === 'supplementary') - (b.slot === 'supplementary'));
     return m;
   }
   const liveOn = (data, dateStr) => (data.dayByDate.get(dateStr) ?? []).filter(d => !d.ghost);
@@ -1102,30 +1142,57 @@
     return s.items.length ? `${sessionTicked(s)}/${s.items.length}` : null;
   }
 
-  function sessionHTML(s, { missed = false } = {}) {
-    const badge = sessionBadge(s);
-    const ids = `data-plan="${s.planId}" data-date="${s.date}" data-seq="${s.seq}"`;
-    const checklist = missed && s.items.length ? '' : s.items.length
-      ? `<div class="sess-items">${s.items.map(i => `
-          <label class="sess-item"><input type="checkbox" data-sess-item="${esc(i.name)}"${i.checked ? ' checked' : ''}>
-            <span class="sess-name">${esc(i.name)}</span>${i.amount ? `<span class="sess-amt">${esc(i.amount)}</span>` : ''}</label>`).join('')}</div>`
-      : `<button type="button" class="sess-btn" data-sess-act="done">${s.marked_done ? '✓ Done · undo' : 'Mark done'}</button>`;
-    const moves = [[TODAY, 'Move to today'], [addDays(TODAY, -1), 'Move to yesterday']]
-      .filter(([d]) => d !== s.effective_date)
-      .map(([d, label], i) => `<button type="button" class="sess-btn${missed && i === 0 ? ' primary' : ''}" data-sess-act="move" data-to="${d}">${label}</button>`);
-    return `<div class="sess state-${s.state}" ${ids}>
-      <div class="sess-head"><span class="sess-kind" style="color:${kindColor(s.kind)}">${esc(s.kind)}</span>
-        ${missed ? `<span class="sess-when">planned ${esc(shortDate(s.effective_date))}</span>` : ''}
-        ${badge ? `<span class="sess-badge">${badge}</span>` : ''}</div>
-      ${s.title ? `<div class="sess-title">${esc(s.title)}</div>` : ''}
-      ${checklist}
-      <div class="sess-actions">
-        ${moves.join('')}
-        <details class="sess-other"><summary class="sess-btn">Another day…</summary><input type="date" class="sess-date" value="${s.effective_date}" aria-label="Move to date"></details>
-        <button type="button" class="sess-btn" data-sess-act="skip" data-on="${!s.skipped}">${s.skipped ? 'Undo skip' : 'Skip'}</button>
-        ${s.moved_to ? `<button type="button" class="sess-btn" data-sess-act="move" data-to="">Back to ${esc(shortDate(s.date))}</button>` : ''}
-      </div>
-    </div>`;
+  const sessIds = s => `data-plan="${s.planId}" data-date="${s.date}" data-seq="${s.seq}"`;
+  const keyOf = s => `${s.planId}#${s.date}#${s.seq}`;
+  const sessionName = s => s.title ?? s.kind;
+  const dayLabel = d => `${weekdayOf(d)} ${Number(d.slice(8))}`;
+  const weekdayOf = d => new Date(d + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'short' });
+
+  // Expansion state of session lines and panels (data-ui keys), kept across
+  // re-renders so a tick does not collapse what the athlete opened. Sessions
+  // answered or ticked inside the catch-up panel (TOUCHED) stay listed there
+  // so a toggle can be undone.
+  const UI_OPEN = new Set();
+  const TOUCHED = new Set();
+  const openAttr = k => UI_OPEN.has(k) ? ' open' : '';
+  document.addEventListener('toggle', e => {
+    const k = e.target.dataset?.ui;
+    if (k) e.target.open ? UI_OPEN.add(k) : UI_OPEN.delete(k);
+  }, true);
+
+  // A missed session lapses, offering no move to today, when its kind is
+  // planned again within LAPSE_DAYS after its planned date.
+  const LAPSE_DAYS = 2;
+  const lapses = (s, all) => all.some(o => o.kind === s.kind && o.date > s.date && o.date <= addDays(s.date, LAPSE_DAYS));
+
+  const checklistHTML = s => s.items.length
+    ? `<div class="sess-items">${s.items.map(i => `
+        <label class="sess-item"><input type="checkbox" data-sess-item="${esc(i.name)}"${i.checked ? ' checked' : ''}>
+          <span class="sess-name">${esc(i.name)}</span>${i.amount ? `<span class="sess-amt">${esc(i.amount)}</span>` : ''}</label>`).join('')}</div>`
+    : `<button type="button" class="sess-btn" data-sess-act="done">${s.marked_done ? '✓ Done · undo' : 'Mark done'}</button>`;
+
+  const kindDot = s => `<span class="cal-dot" style="background:${kindColor(s.kind)}"></span>`;
+
+  // One dense line that expands to the checklist and, behind "Not today", the
+  // moves and skip.
+  function sessionHTML(s, { open = false } = {}) {
+    const badge = s.state === 'skipped' ? 'skipped' : sessionBadge(s);
+    const chips = [TODAY, ...[1, 2, 3].map(n => addDays(TODAY, n))].filter(d => d !== s.effective_date)
+      .map(d => `<button type="button" class="sess-btn" data-sess-act="move" data-to="${d}">${d === TODAY ? 'Today' : dayLabel(d)}</button>`);
+    return `<details class="sess state-${s.state}" ${sessIds(s)} data-ui="${keyOf(s)}"${open || UI_OPEN.has(keyOf(s)) ? ' open' : ''}>
+      <summary class="sess-line">${kindDot(s)}<span class="sess-title">${esc(sessionName(s))}</span>
+        ${s.effective_date !== s.date ? `<span class="sess-from">from ${weekdayOf(s.date)}</span>` : ''}
+        ${badge ? `<span class="sess-badge">${badge}</span>` : ''}</summary>
+      ${checklistHTML(s)}
+      <details class="sess-more" data-ui="more#${keyOf(s)}"${openAttr(`more#${keyOf(s)}`)}><summary class="sess-btn">Not today ▾</summary>
+        <div class="sess-actions">
+          ${chips.join('')}
+          <details class="sess-other"><summary class="sess-btn">Pick a date…</summary><input type="date" class="sess-date" value="${s.effective_date}" aria-label="Move to date"></details>
+          <button type="button" class="sess-btn" data-sess-act="skip" data-on="${!s.skipped}">${s.skipped ? 'Undo skip' : 'Skip'}</button>
+          ${s.moved_to ? `<button type="button" class="sess-btn" data-sess-act="move" data-to="">Back to ${esc(shortDate(s.date))}</button>` : ''}
+        </div>
+      </details>
+    </details>`;
   }
 
   // What the server will compute for a write, applied locally first.
@@ -1146,10 +1213,23 @@
       : ticked ? 'partial' : 'open';
   }
 
-  function showSessionError(message) {
+  let toastTimer;
+  function showToast(text, { undo, error } = {}) {
+    clearTimeout(toastTimer);
     document.querySelector('.sess-toast')?.remove();
-    document.body.insertAdjacentHTML('beforeend', `<div class="sess-toast" role="alert">Couldn't save: ${esc(message)}</div>`);
-    setTimeout(() => document.querySelector('.sess-toast')?.remove(), 5000);
+    const el = document.createElement('div');
+    el.className = `sess-toast${error ? ' error' : ''}`;
+    el.setAttribute('role', error ? 'alert' : 'status');
+    el.append(text);
+    if (undo) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = 'Undo';
+      btn.onclick = () => { el.remove(); undo(); };
+      el.append(' · ', btn);
+    }
+    document.body.append(el);
+    toastTimer = setTimeout(() => el.remove(), 5000);
   }
 
   let sessionWrites = Promise.resolve();
@@ -1172,11 +1252,34 @@
         if (pendingWrites === 1) copies.forEach(s => Object.assign(s, fresh));
       } catch (err) {
         copies.forEach((s, i) => Object.assign(s, before[i]));
-        showSessionError(err.message);
+        showToast(`Couldn't save: ${err.message}`, { error: true });
       }
       pendingWrites--;
       refreshViews();
     });
+  }
+
+  const sessionOf = ({ plan, date, seq }) => RAW_PLANS.flatMap(p => p.supplementary)
+    .find(x => x.planId === Number(plan) && x.date === date && x.seq === Number(seq));
+
+  // The write that puts a session back as it is before `body` applies.
+  function inverseOf(s, body) {
+    const named = (names, on) => names.filter(n => s.items.find(i => i.name === n)?.checked === on);
+    const inv = {};
+    if (body.check) inv.uncheck = named(body.check, false);
+    if (body.uncheck) inv.check = named(body.uncheck, true);
+    if (body.done !== undefined) inv.done = s.marked_done;
+    if (body.skip !== undefined) inv.skip = s.skipped;
+    if (body.move_to !== undefined) inv.move_to = s.moved_to ?? '';
+    return inv;
+  }
+
+  // Applies [ids, body] writes together; with a message, a toast offers Undo
+  // through the same API.
+  function writeSessions(changes, message) {
+    const undo = changes.map(([ids, body]) => [ids, inverseOf(sessionOf(ids), body)]);
+    changes.forEach(([ids, body]) => updateSession(ids, body));
+    if (message) showToast(message, { undo: () => writeSessions(undo) });
   }
 
   // Rebuilds every view that shows a session from the held responses.
@@ -1207,7 +1310,7 @@
           <button type="button" class="sess-btn" data-sess-act="move" data-to="">Back to ${esc(shortDate(day.date))}</button></div></div>`;
     }
     if (day.session) {
-      return `<div class="day-popover-session">${sessionHTML(day.session)}
+      return `<div class="day-popover-session">${sessionHTML(day.session, { open: true })}
         ${day.note ? `<p class="day-popover-note">${esc(day.note)}</p>` : ''}${whyHTML(day)}</div>`;
     }
     return `
@@ -1920,6 +2023,10 @@
   // and never truncates; the title/slot label follows, smaller and muted,
   // ellipsized if it has to. One call per session on a multi-session day —
   // callers stack the returned chips, they never collapse to one.
+  // "from Thu" on a session that moved here; past-open on one still unanswered before today.
+  const fromTag = day => day.session && !day.ghost && day.session.effective_date !== day.date ? ` · from ${weekdayOf(day.date)}` : '';
+  const pastOpen = day => day.session && !day.ghost && ['open', 'partial'].includes(day.session.state) && day.session.effective_date < TODAY;
+
   function plannedSlot(day) {
     if (!day) return '';
     const glyph = day.terrain === 'trail' ? TRAIL_GLYPH : '';
@@ -1938,10 +2045,10 @@
     if (day.target_miles != null) extras.push(`${day.target_miles.toFixed(1)}mi`);
     if (day.target_minutes != null) extras.push(fmtDuration(day.target_minutes));
     const titleAttr = `${label}${extras.length ? ' · ' + extras.join(' · ') : ''}`;
-    const state = day.session ? ` state-${day.session.state}` : '';
+    const state = day.session ? ` state-${day.session.state}${pastOpen(day) ? ' past-open' : ''}` : '';
     return `<div class="plan-slot slot-${day.slot}${state}" style="--kind:${colorOf(day)}" title="${esc(titleAttr)}">
       ${num != null ? `<div class="plan-slot-num">${esc(num)}</div>` : ''}
-      <div class="plan-slot-label">${label}${glyph}</div>
+      <div class="plan-slot-label">${label}${glyph}${esc(fromTag(day))}</div>
     </div>`;
   }
 
@@ -1996,10 +2103,10 @@
       : day.target_miles != null ? `${trimMiles(day.target_miles)} mi`
       : day.target_minutes != null ? fmtDuration(day.target_minutes)
       : null;
-    const color = colorOf(day) ?? 'var(--muted)';
+    const color = pastOpen(day) ? 'var(--past-open)' : colorOf(day) ?? 'var(--muted)';
     return `<div class="mcal-slot${day.session ? ` state-${day.session.state}` : ''}">
       ${num != null ? `<span class="mcal-slot-num" style="color:${color}">${esc(num)}</span>` : ''}
-      <span class="mcal-slot-label">${label}${glyph}</span>
+      <span class="mcal-slot-label">${label}${glyph}${esc(fromTag(day))}</span>
     </div>`;
   }
 
@@ -2724,15 +2831,55 @@
     return sessions.find(d => d.slot !== 'supplementary') ?? sessions[0] ?? null;
   }
 
-  // Today's supplementary sessions (moved ones included) as checklists, then
-  // recent unfinished ones with Move to today as the main action.
+  // Today's supplementary sessions (moved ones included) as collapsed lines.
   function todaySupplementaryHTML(todayStr) {
+    const current = PLAN_DATA.raw.supplementary.filter(s => s.effective_date === todayStr);
+    return current.length ? `<div class="sess-list">${current.map(s => sessionHTML(s)).join('')}</div>` : '';
+  }
+
+  const didIt = s => s.items.length ? { check: s.items.filter(i => !i.checked).map(i => i.name) } : { done: true };
+  const undidIt = s => s.items.length ? { uncheck: s.items.map(i => i.name) } : { done: false };
+
+  function catchUpRowHTML(s, all, todayStr) {
+    const act = (label, attrs) => `<button type="button" class="sess-btn" ${attrs}>${label}</button>`;
+    return `<div class="cu-row" ${sessIds(s)}>
+      <div class="cu-title">${kindDot(s)}${esc(sessionName(s))}</div>
+      <div class="cu-actions">
+        ${act('Did it', 'data-sess-act="did"')}${act('Didn’t', 'data-sess-act="skip" data-on="true"')}
+        ${lapses(s, all) ? '' : act('To today', `data-sess-act="move" data-to="${todayStr}"`)}
+      </div>
+      ${s.items.length ? `<details class="cu-some" data-ui="some#${keyOf(s)}"${openAttr(`some#${keyOf(s)}`)}><summary>Some of it…</summary>${checklistHTML(s)}</details>` : ''}
+    </div>`;
+  }
+
+  // Sessions of one kind and title merge into a row with a chip per day.
+  function catchUpGroupHTML(group) {
+    const chip = s => `<button type="button" class="sess-btn cu-day state-${s.state}" ${sessIds(s)} data-sess-act="day" data-state="${s.state}">${s.state === 'done' ? '✓ ' : ''}${dayLabel(s.effective_date)}</button>`;
+    return `<div class="cu-row cu-merged">
+      <div class="cu-title">${kindDot(group[0])}${esc(sessionName(group[0]))}<small>which days did you do it?</small></div>
+      <div class="cu-actions">${group.map(chip).join('')}<button type="button" class="sess-btn" data-sess-act="none">None of them</button></div>
+    </div>`;
+  }
+
+  // Earlier sessions with nothing recorded: one summary line, and when opened
+  // the same sessions grouped by day.
+  function catchUpHTML(todayStr) {
     const all = PLAN_DATA.raw.supplementary;
-    const current = all.filter(s => s.effective_date === todayStr);
-    const missed = all.filter(s => (s.state === 'open' || s.state === 'partial')
-      && s.effective_date < todayStr && s.effective_date >= addDays(todayStr, -MISSED_DAYS));
-    return `${current.map(s => sessionHTML(s)).join('')}
-      ${missed.length ? `<div class="today-done"><div class="panel-label">Missed</div>${missed.map(s => sessionHTML(s, { missed: true })).join('')}</div>` : ''}`;
+    const members = all.filter(s => s.effective_date < todayStr && s.effective_date >= addDays(todayStr, -MISSED_DAYS)
+      && (s.state === 'open' || TOUCHED.has(keyOf(s))));
+    if (!members.length) return '';
+    const byTitle = Map.groupBy(members, s => `${s.kind}\n${s.title}`);
+    const groups = [...byTitle.values()].filter(g => g.length > 1);
+    const singles = members.filter(s => byTitle.get(`${s.kind}\n${s.title}`).length === 1);
+    const byDay = Map.groupBy(singles, s => s.effective_date);
+    const days = [...byDay.keys()].sort().reverse();
+    const open = members.filter(s => s.state === 'open').length;
+    return `<details class="cu" data-ui="catchup"${openAttr('catchup')}>
+      <summary class="cu-sum">${open ? `${open} open from earlier this week` : 'Caught up'}</summary>
+      ${groups.map(catchUpGroupHTML).join('')}
+      ${days.map(d => `<div class="cu-day-head">${dayLabel(d)}</div>${byDay.get(d).map(s => catchUpRowHTML(s, all, todayStr)).join('')}`).join('')}
+      <div class="cu-end"><button type="button" class="sess-btn" data-sess-act="rest">Mark the rest not done</button></div>
+    </details>`;
   }
 
   // One compact line per session beyond the hero — same idiom as the
@@ -2784,11 +2931,11 @@
       parts.push(whyHTML(hero));
     }
     parts.push(alsoTodayHTML(others));
-    parts.push(todaySupplementaryHTML(today.date));
     // Undated documents cover the whole plan, so Today always lists them.
     const docs = [...docsOn(PLAN_DATA.docs, today.date), ...PLAN_DATA.docs.filter(d => !d.start_date)];
     if (docs.length) parts.push(`<div class="today-docs">${docs.map(d => `📄 ${docLinkHTML(d)}`).join(' · ')}</div>`);
     parts.push(todaySyncedHTML(today.date));
+    parts.push(todaySupplementaryHTML(today.date), catchUpHTML(today.date));
     parts.push(upNextHTML(today.date));
     return `<div class="today-card" data-plan-date="${today.date}">${parts.join('')}</div>`;
   }
@@ -2887,12 +3034,15 @@
       : dateStr < todayStr ? (slot === 'rest' ? '—' : '0')
       : plannedNum ?? (slot === 'rest' ? '—' : '·');
 
+    const dots = (PLAN_DATA.dayByDate.get(dateStr) ?? []).filter(d => d.slot === 'supplementary')
+      .map(d => `<span class="sess-dot ${d.ghost ? 'moved' : d.session?.state ?? 'open'}" style="--kind:${colorOf(d)}"></span>`).join('');
     const titleParts = sessions.length ? sessions.map(sessionText) : ['Rest'];
     if (runs.length) titleParts.push(`ran ${trimMiles(ranMi)} mi`);
     return `<div class="day-chip ${stateClass}" style="--chip-color:${color}" data-plan-date="${dateStr}" title="${esc(titleParts.join(' · '))}">
       <div class="day-chip-wd">${wd}</div>
       <div class="day-chip-num">${num}</div>
       <div class="day-chip-slot">${esc(label)}${glyph}</div>
+      ${dots ? `<div class="day-chip-dots">${dots}</div>` : ''}
     </div>`;
   }
 
@@ -2916,6 +3066,8 @@
           ${headline ? `<span class="week-headline">${esc(headline)}</span>` : ''}
         </div>
         <div class="day-chip-row">${chips}</div>
+        ${chips.includes('sess-dot') ? `<div class="sess-legend">${[['done', 'done'], ['partial', 'part'], ['open', 'open'], ['moved', 'moved'], ['skipped', 'skipped']]
+          .map(([c, t]) => `<span><i class="sess-dot ${c}" style="--kind:var(--muted)"></i>${t}</span>`).join('')}</div>` : ''}
         ${ws && ws.note ? `<p class="week-note-line">${esc(ws.note)}</p>` : ''}
         ${progress}
         <div class="week-divider"></div>
@@ -3687,21 +3839,34 @@
     const dateInput = e.target.closest('.sess-date');
     const sess = e.target.closest('[data-seq]');
     if (!sess || !(box || dateInput)) return;
-    if (box) updateSession(sess.dataset, { [box.checked ? 'check' : 'uncheck']: [box.dataset.sessItem] });
-    else if (dateInput.value) updateSession(sess.dataset, { move_to: dateInput.value });
+    if (box) {
+      if (sess.closest('.cu')) TOUCHED.add(keyOf(sessionOf(sess.dataset)));
+      updateSession(sess.dataset, { [box.checked ? 'check' : 'uncheck']: [box.dataset.sessItem] });
+    } else if (dateInput.value) updateSession(sess.dataset, { move_to: dateInput.value });
   });
 
   document.addEventListener('click', e => {
-    if (!e.target.closest('.sess, .day-popover-session.ghost')) return;
+    if (!e.target.closest('.sess, .cu, .day-popover-session.ghost')) return;
     e.stopPropagation();
     const btn = e.target.closest('[data-sess-act]');
-    const ids = e.target.closest('[data-seq]');
-    if (!btn || !ids) return;
+    if (!btn) return;
     const act = btn.dataset.sessAct;
-    const session = RAW_PLANS.flatMap(p => p.supplementary).find(x => x.planId === Number(ids.dataset.plan) && x.date === ids.dataset.date && x.seq === Number(ids.dataset.seq));
-    if (act === 'move') updateSession(ids.dataset, { move_to: btn.dataset.to });
-    else if (act === 'skip') updateSession(ids.dataset, { skip: btn.dataset.on === 'true' });
-    else if (act === 'done') updateSession(ids.dataset, { done: !session.marked_done });
+    const ids = btn.closest('[data-seq]')?.dataset;
+    const s = ids && sessionOf(ids);
+    const name = s && sessionName(s);
+    if (['did', 'skip', 'move'].includes(act) && btn.closest('.cu')) TOUCHED.delete(keyOf(s));
+    if (act === 'rest' || act === 'none') {
+      const open = act === 'rest' ? [...document.querySelectorAll('.cu [data-seq]')] : [...btn.closest('.cu-merged').querySelectorAll('.cu-day')];
+      const targets = open.map(el => el.dataset).filter(d => sessionOf(d).state === 'open');
+      if (act === 'rest') { TOUCHED.clear(); UI_OPEN.delete('catchup'); } else targets.forEach(d => TOUCHED.add(keyOf(sessionOf(d))));
+      writeSessions(targets.map(d => [d, { skip: true }]), targets.length ? `${targets.length} skipped` : undefined);
+    } else if (act === 'day') {
+      TOUCHED.add(keyOf(s));
+      writeSessions([[ids, s.state === 'done' ? undidIt(s) : didIt(s)]]);
+    } else if (act === 'did') writeSessions([[ids, didIt(s)]], `${name} done`);
+    else if (act === 'move') writeSessions([[ids, { move_to: btn.dataset.to }]], btn.dataset.to ? `${name} moved to ${btn.dataset.to === TODAY ? 'today' : dayLabel(btn.dataset.to)}` : undefined);
+    else if (act === 'skip') writeSessions([[ids, { skip: btn.dataset.on === 'true' }]], btn.dataset.on === 'true' ? `${name} skipped` : undefined);
+    else if (act === 'done') updateSession(ids, { done: !s.marked_done });
   }, true);
 
   document.getElementById('root').addEventListener('click', e => {

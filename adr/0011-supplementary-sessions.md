@@ -36,7 +36,10 @@ and to move a missed session to another day.
 - **Moves are unrestricted.** Any day to any day, past or future, even outside
   the plan's weeks. The calendar shows the session on its effective date with a
   ghost marker on the planned day. Today lists the sessions whose effective date
-  is today, and recent unfinished ones with "Move to today" as the main action.
+  is today, collapsed to a line each, and a catch-up panel of recent sessions
+  with nothing recorded. A missed session whose kind is planned again within 2
+  days after its planned date lapses: it can be marked done or skipped but not
+  moved to today.
 - **Goals read effective dates.** `supplementary_sessions` (params: `kind`,
   `partial`) counts, per plan week, the sessions of that kind done on a date in
   the week, taken from the plan's latest version.

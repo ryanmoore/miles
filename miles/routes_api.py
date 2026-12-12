@@ -4,6 +4,8 @@ existing routers. No auth, matching every other endpoint in this app: the
 API has none, so this doesn't invent any (see /api/workbooks/upload).
 """
 
+from urllib.parse import quote
+
 import anyio.to_thread
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
@@ -140,11 +142,13 @@ def get_route_location(route_id: int) -> RouteLocation:
 def get_route_gpx(route_id: int) -> Response:
     with db.connection(routes_service.connect) as conn:
         filename, data = routes_service.get_route_gpx(conn, route_id)
-        return Response(
-            content=data,
-            media_type="application/gpx+xml",
-            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-        )
+    # Headers are Latin-1: filename* carries the real name, filename an ASCII fallback.
+    fallback = filename.encode("ascii", "replace").decode("ascii").replace("?", "_")
+    return Response(
+        content=data,
+        media_type="application/gpx+xml",
+        headers={"Content-Disposition": f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(filename, safe='')}"},
+    )
 
 
 @router.get("/api/routes/{route_id}/profile")

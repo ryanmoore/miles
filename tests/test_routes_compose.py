@@ -57,7 +57,7 @@ def test_compose_save_creates_a_new_route_with_legs_and_a_namespaced_gpx_that_ro
     assert saved["legs"][0]["route_id"] == route_id
 
     filename, gpx_bytes = routes_service.get_route_gpx(conn, result["route_id"])
-    assert filename.startswith("composed-")
+    assert filename == "My Composed Run.gpx"
 
     root = ET.fromstring(gpx_bytes)
     assert root.tag == f"{{{gpx_parse.GPX_NAMESPACE}}}gpx"

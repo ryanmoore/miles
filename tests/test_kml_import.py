@@ -81,7 +81,7 @@ def test_kml_upload_stores_raw_and_serves_gpx():
     assert bytes(stored) == data
 
     filename, gpx = routes_service.get_route_gpx(conn, route_ids[0])
-    assert filename == "ridge.gpx"
+    assert filename == "Ridge.gpx"
     reparsed = gpx_parse.parse_gpx_bytes(gpx)
     assert not gpx_parse.is_kml(gpx)
     assert reparsed["tracks"][0]["gpx_name"] == "Ridge"
@@ -110,7 +110,7 @@ def test_http_upload_kml_with_the_web_form_fields_then_download_gpx():
 
     gpx = client.get(f"/api/routes/{route['route_id']}/gpx")
     assert gpx.status_code == 200
-    assert 'filename="ridge.gpx"' in gpx.headers["content-disposition"]
+    assert 'filename="Ridge.gpx"' in gpx.headers["content-disposition"]
     assert gpx_parse.parse_gpx_bytes(gpx.content)["tracks"][0]["gpx_name"] == "Ridge"
 
     bad = client.post("/api/routes/upload", files={"file": ("bad.kml", b"<kml><Document/></kml>", "text/xml")})

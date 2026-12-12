@@ -1,7 +1,7 @@
 import pytest
 from helpers import line_points, make_gpx, memory_db, trkpt as _trkpt
 
-from miles import routes as routes_service
+from miles import gpx_parse, routes as routes_service
 
 
 def _gpx_single_track(n: int = 40, ele0: float | None = 100.0) -> bytes:
@@ -47,6 +47,45 @@ def test_upload_multi_track_names_each_route():
     assert len(route_ids) == 2
     names = {routes_service.get_route(conn, rid)["name"] for rid in route_ids}
     assert names == {"Race — Leg 1", "Race — Leg 2"}
+
+
+def test_downloading_a_single_track_gpx_returns_the_uploaded_bytes():
+    conn = memory_db()
+    data = _gpx_single_track()
+    [route_id] = routes_service.upload_gpx(conn, data, "upload.gpx", name="Ridge Loop")
+    assert routes_service.get_route_gpx(conn, route_id) == ("Ridge Loop.gpx", data)
+
+
+def test_downloading_one_route_of_a_multi_track_file_returns_only_its_track():
+    conn = memory_db()
+    route_ids = routes_service.upload_gpx(conn, _gpx_multi_track(["Leg 1", "Leg 2"]), "course.gpx")
+    filename, data = routes_service.get_route_gpx(conn, route_ids[1])
+    assert filename == "Leg 2.gpx"
+    [track] = gpx_parse.parse_gpx_bytes(data)["tracks"]
+    assert track["gpx_name"] == "Leg 2"
+    assert len(track["points"]) == 10
+    assert track["points"][0][0] == pytest.approx(41.0)
+
+
+def test_gpx_download_filename_survives_quotes_slashes_and_non_latin_names():
+    from urllib.parse import unquote
+
+    from fastapi.testclient import TestClient
+
+    from miles import api
+
+    client = TestClient(api.app)
+    res = client.post(
+        "/api/routes/upload",
+        files={"file": ("t.gpx", _gpx_single_track(), "application/gpx+xml")},
+        data={"name": '富士山 "Fuji" 10/12'},
+    )
+    assert res.status_code == 200, res.text
+    gpx = client.get(f"/api/routes/{res.json()[0]['route_id']}/gpx")
+    assert gpx.status_code == 200
+    disposition = gpx.headers["content-disposition"]
+    assert 'filename="___ Fuji 10 12.gpx"' in disposition
+    assert unquote(disposition.split("filename*=UTF-8''")[1]) == "富士山 Fuji 10 12.gpx"
 
 
 def test_upload_dedupes_identical_bytes_by_sha256():

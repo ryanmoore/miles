@@ -121,9 +121,93 @@ function groupByClass(runs) {
     .filter(g => g.latlngs.length > 1);
 }
 
+// Direction arrows: a fixed pixel spacing at every zoom, and a minimum gap so
+// an out-and-back's two directions do not cover each other.
+const ARROW_SPACING_PX = 90;
+const ARROW_GAP_PX = 18;
+const ARROW_HEADING_PX = 6;
+
+// Where to draw arrows along a pixel path ([{x, y}]), as {x, y, deg} with deg
+// clockwise from east. An arrow too close to an earlier one (or to either end
+// marker) slides forward along the route, and is dropped if it finds no room
+// before the next arrow's place.
+function arrowPlacements(path) {
+  const cum = [0];
+  for (let i = 1; i < path.length; i++) {
+    cum.push(cum[i - 1] + Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y));
+  }
+  const total = cum[cum.length - 1];
+  if (!(total > 2 * ARROW_GAP_PX)) return [];
+
+  const at = (d) => {
+    let lo = 0;
+    let hi = cum.length - 1;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (cum[mid] <= d) lo = mid;
+      else hi = mid;
+    }
+    const t = (d - cum[lo]) / (cum[hi] - cum[lo] || 1);
+    return { x: path[lo].x + t * (path[hi].x - path[lo].x), y: path[lo].y + t * (path[hi].y - path[lo].y) };
+  };
+
+  const taken = [path[0], path[path.length - 1]];
+  const arrows = [];
+  for (let d = Math.min(ARROW_SPACING_PX, total) / 2; d < total; d += ARROW_SPACING_PX) {
+    for (let s = d; s < Math.min(d + ARROW_SPACING_PX, total); s += ARROW_GAP_PX / 2) {
+      const pos = at(s);
+      if (taken.some(q => Math.hypot(q.x - pos.x, q.y - pos.y) < ARROW_GAP_PX)) continue;
+      const from = at(Math.max(0, s - ARROW_HEADING_PX));
+      const to = at(Math.min(total, s + ARROW_HEADING_PX));
+      // No heading at the tip of a turnaround.
+      if (Math.hypot(to.x - from.x, to.y - from.y) < ARROW_HEADING_PX) continue;
+      taken.push(pos);
+      arrows.push({ ...pos, deg: Math.atan2(to.y - from.y, to.x - from.x) * 180 / Math.PI });
+      break;
+    }
+  }
+  return arrows;
+}
+
+// Adds arrows along latlngs in the direction of travel: placed again when the
+// zoom changes, and drawn only in and around the visible area.
+function addDirectionArrows(layer, latlngs) {
+  const Arrows = L.LayerGroup.extend({
+    onAdd(map) {
+      this._placedZoom = null;
+      this._redraw(map);
+    },
+    getEvents() {
+      return { moveend: (e) => this._redraw(e.target) };
+    },
+    _redraw(map) {
+      const zoom = map.getZoom();
+      if (zoom !== this._placedZoom) {
+        this._placements = arrowPlacements(latlngs.map(ll => map.project(ll, zoom)));
+        this._placedZoom = zoom;
+      }
+      this.clearLayers();
+      const view = map.getPixelBounds();
+      const pad = view.getSize().divideBy(2);
+      const visible = L.bounds(view.min.subtract(pad), view.max.add(pad));
+      for (const a of this._placements) {
+        if (!visible.contains([a.x, a.y])) continue;
+        const icon = L.divIcon({
+          className: '',
+          html: `<svg width="14" height="14" viewBox="0 0 14 14" style="display:block;transform:rotate(${a.deg.toFixed(1)}deg)"><path d="M3 2 L12 7 L3 12 L5 7 Z" fill="#111" stroke="white" stroke-width="1.5" stroke-linejoin="round" paint-order="stroke"/></svg>`,
+          iconSize: [14, 14],
+          iconAnchor: [7, 7],
+        });
+        this.addLayer(L.marker(map.unproject([a.x, a.y], zoom), { icon, interactive: false, keyboard: false }));
+      }
+    },
+  });
+  new Arrows().addTo(layer);
+}
+
 // Draws points ({lat, lng, cls}) into `layer` as a class-colored line over a
-// white casing, with a green start and a dark end marker. Returns the line's
-// [lat, lng] pairs.
+// white casing, with direction arrows, a green start and a dark end marker.
+// Returns the line's [lat, lng] pairs.
 function drawClassedRoute(layer, points, theme) {
   const groups = groupByClass(classRuns(points));
   const allLatLngs = groups.flatMap(g => g.latlngs);
@@ -132,6 +216,8 @@ function drawClassedRoute(layer, points, theme) {
   // Casings first, so a neighboring segment never covers another's color.
   for (const g of groups) L.polyline(g.latlngs, { color: '#ffffff', weight: 7, opacity: 0.9, lineCap: 'round' }).addTo(layer);
   for (const g of groups) L.polyline(g.latlngs, { color: classColor(theme, g.cls), weight: 4, opacity: 1, lineCap: 'round' }).addTo(layer);
+
+  addDirectionArrows(layer, allLatLngs);
 
   const dotIcon = (fill) => L.divIcon({
     className: '',

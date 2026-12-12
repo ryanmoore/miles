@@ -14,6 +14,8 @@
     .route-view .subtitle { margin-bottom: 0.25rem; }
     .route-view .location { font-size: 0.8125rem; color: var(--text-secondary); margin-bottom: 0.75rem; min-height: 1.1rem; }
     .route-view .location .skeleton { display: inline-block; width: 10rem; height: 0.8rem; vertical-align: -1px; }
+    .route-view .route-actions { margin-bottom: 1rem; }
+    .route-view .route-actions a { text-decoration: none; }
     .route-view .route-notes { font-size: 0.8125rem; color: var(--text-secondary); margin-bottom: 1rem; white-space: pre-wrap; }
     .route-view .note { font-size: 0.75rem; color: var(--muted); font-style: italic; margin-bottom: 1rem; }
     .route-view .note button {
@@ -81,6 +83,7 @@
       <h1>${esc(route.name ?? route.gpx_name ?? 'Untitled route')}</h1>
       <div class="subtitle">${distMi} mi${route.shape ? ` · ${esc(route.shape.replace(/_/g, ' '))}` : ''}${route.source ? ` · ${esc(route.source)}` : ''}</div>
       <div class="location" id="location"><span class="skeleton"></span></div>
+      <div class="route-actions"><a class="filter-btn" href="/api/routes/${route.route_id}/gpx" download>Download GPX</a></div>
       ${route.notes ? `<div class="route-notes">${esc(route.notes)}</div>` : ''}
       <div class="note" id="elev-note" ${hasElevation ? 'hidden' : ''}></div>
       <div class="stat-strip" id="stat-strip">

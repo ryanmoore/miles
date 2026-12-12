@@ -15,6 +15,7 @@ Strava-sourced fields.
 
 import hashlib
 import json
+import re
 import sqlite3
 import time
 from datetime import datetime, timezone
@@ -626,24 +627,36 @@ def get_route(conn: sqlite3.Connection, route_id: int) -> RouteDetail:
     }
 
 
+def _gpx_filename(name: str) -> str:
+    """name as a .gpx filename, without characters a filesystem rejects."""
+    stem = re.sub(r'[\x00-\x1f\x7f<>:"/\\|?*]+', " ", name)
+    stem = " ".join(stem.split()).strip(". ")
+    return f"{stem or 'route'}.gpx"
+
+
 def get_route_gpx(conn: sqlite3.Connection, route_id: int) -> tuple[str, bytes]:
-    """(filename, bytes) of the file backing this route: the raw upload, or
-    for a KML upload a GPX conversion of it."""
+    """(filename, bytes) of this route as GPX, named for the route: the raw
+    upload when it is a GPX holding only this track, otherwise a GPX of this
+    track and the file's waypoints."""
     row = conn.execute(
         """
-        SELECT f.filename, f.data FROM routes r JOIN gpx_files f ON f.file_id = r.file_id
+        SELECT r.name, r.gpx_name, r.track_index, f.filename, f.data
+        FROM routes r JOIN gpx_files f ON f.file_id = r.file_id
         WHERE r.route_id = ?
         """,
         [route_id],
     ).fetchone()
     if row is None:
         raise RouteNotFoundError(f"No route {route_id}")
-    filename, data = str(row["filename"]), bytes(row["data"])
-    if gpx_parse.is_kml(data):
-        # Stored as uploaded (raw bytes are ground truth); served as GPX.
-        stem = filename.rsplit(".", 1)[0] if "." in filename else filename
-        return f"{stem}.gpx", gpx_parse.document_to_gpx(gpx_parse.parse_gpx_bytes(data))
-    return filename, data
+    data = bytes(row["data"])
+    filename = _gpx_filename(row["name"] or row["gpx_name"] or str(row["filename"]).rsplit(".", 1)[0])
+    doc = gpx_parse.parse_gpx_bytes(data)
+    if len(doc["tracks"]) == 1 and not gpx_parse.is_kml(data):
+        return filename, data
+    tracks = [t for t in doc["tracks"] if t["track_index"] == row["track_index"]]
+    if not tracks:
+        raise RouteNotFoundError(f"No route {route_id}")
+    return filename, gpx_parse.document_to_gpx({**doc, "tracks": tracks})
 
 
 def get_route_profile(conn: sqlite3.Connection, route_id: int) -> list[RouteProfilePoint]:

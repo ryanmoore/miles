@@ -233,12 +233,13 @@ into one) becomes a route named by the Placemark, each `Point` placemark a
 waypoint; polygons are ignored. A path with more than 10% of its altitudes at 0
 (drawn and clamped to the ground, or a recorded stretch extended by a drawn
 one) counts as no elevation and is draped from elevation data instead. The raw KML is stored;
-`GET /api/routes/{id}/gpx` serves a GPX conversion of it. KMZ isn't read —
+downloads are converted to GPX. KMZ isn't read —
 unzip it to its `doc.kml` first.
 
 `POST /api/routes/upload` (multipart) is the endpoint behind the CLI above;
-`GET /api/routes`, `GET /api/routes/{id}`, `GET /api/routes/{id}/gpx` (raw
-bytes), `GET /api/routes/{id}/profile` (resampled points), `GET
+`GET /api/routes`, `GET /api/routes/{id}`, `GET /api/routes/{id}/gpx` (the
+route page's Download GPX button: the uploaded bytes for a one-track GPX,
+otherwise a GPX of that track and the file's waypoints), `GET /api/routes/{id}/profile` (resampled points), `GET
 /api/routes/junctions`, `GET /api/routes/near` / `GET /api/routes/{id}/near`,
 `POST /api/routes/compose`, `GET /api/routes/compare`, plus `PATCH`/`DELETE
 /api/routes/{id}`, round out the HTTP surface; the MCP tools above cover the

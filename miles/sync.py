@@ -166,6 +166,8 @@ def _fetch_laps(
     stopping when the gate refuses. Each activity is stamped and committed on
     its own, so an interruption loses nothing. An activity the configured
     source cannot serve is skipped unstamped. Returns how many were fetched."""
+    held = source.held_back(conn)
+    ids = [i for i in ids if i not in held]
     if not ids:
         return 0
     total = len(ids)

@@ -30,6 +30,7 @@ import os
 import threading
 import time
 import zipfile
+import zlib
 from collections.abc import Iterator, Mapping
 from datetime import datetime, timedelta, timezone
 from typing import cast
@@ -39,7 +40,7 @@ import requests
 from . import http_client, streams
 from . import strava_client  # noqa: F401 -- importing it loads the dotenv file (MILES_ENV_FILE)
 from .db import WORKOUT_TYPE_MAP, ActivityRow, LapRow
-from .errors import GarminHttpError, GarminNotConfiguredError, GarminUnavailableError
+from .errors import GarminFileError, GarminHttpError, GarminNotConfiguredError, GarminUnavailableError
 
 _logger = logging.getLogger(__name__)
 
@@ -251,22 +252,27 @@ def download_fit(garmin_id: int) -> bytes:
         with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
             names = [n for n in archive.namelist() if n.lower().endswith(".fit")]
             if not names:
-                raise GarminUnavailableError("Garmin activity download held no FIT file")
+                raise GarminFileError("Garmin activity download held no FIT file")
             return archive.read(names[0])
-    except zipfile.BadZipFile:
-        raise GarminUnavailableError("Garmin activity download was not a ZIP file") from None
+    except (zipfile.BadZipFile, zlib.error):
+        raise GarminFileError("Garmin activity download was not a readable ZIP file") from None
 
 
 def fit_messages(activity_id: int, garmin_id: int) -> dict[str, list[dict[str, object]]]:
     """The decoded FIT messages for an activity, from the stored file when
-    there is one, else downloaded and stored first."""
+    there is one, else downloaded, and stored once it has decoded. A stored
+    file that cannot be read is removed and downloaded again."""
     path = streams.fit_path(activity_id)
     if path.exists():
-        data = gzip.decompress(path.read_bytes())
-    else:
-        data = download_fit(garmin_id)
-        streams.store_fit(activity_id, data)
-    return decode_fit(data)
+        try:
+            return decode_fit(gzip.decompress(path.read_bytes()))
+        except (GarminFileError, OSError, EOFError, zlib.error):
+            _logger.warning("Stored FIT file of activity %s is unreadable; downloading it again", activity_id)
+            path.unlink()
+    data = download_fit(garmin_id)
+    messages = decode_fit(data)
+    streams.store_fit(activity_id, data)
+    return messages
 
 
 def decode_fit(data: bytes) -> dict[str, list[dict[str, object]]]:
@@ -277,7 +283,7 @@ def decode_fit(data: bytes) -> dict[str, list[dict[str, object]]]:
     decoder = Decoder(Stream.from_byte_array(bytearray(data)))
     messages, errors = decoder.read(convert_datetimes_to_dates=False)
     if errors:
-        raise GarminUnavailableError(f"Garmin FIT file did not decode ({type(errors[0]).__name__})")
+        raise GarminFileError(f"Garmin FIT file did not decode ({type(errors[0]).__name__})")
     return cast(dict[str, list[dict[str, object]]], messages)
 
 
@@ -401,7 +407,7 @@ def laps_from_fit(messages: Mapping[str, list[dict[str, object]]], activity_id: 
     from 0 like Strava's. Lap ids are synthesized from the Garmin id."""
     laps = sorted(messages.get("lap_mesgs", []), key=lambda m: _num(m.get("start_time")) or 0.0)
     if len(laps) >= LAP_ID_FACTOR:
-        raise GarminUnavailableError(f"Garmin activity {garmin_id} has {len(laps)} laps; at most {LAP_ID_FACTOR - 1} fit the lap id scheme")
+        raise GarminFileError(f"Garmin activity {garmin_id} has {len(laps)} laps; at most {LAP_ID_FACTOR - 1} fit the lap id scheme")
     rows: list[LapRow] = []
     for index, lap in enumerate(laps):
         lap = cast(dict[object, object], lap)

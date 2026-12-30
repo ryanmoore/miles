@@ -81,6 +81,7 @@ _SCHEMA_HASHES = {
     14: "724f6cf8bacf5c29f4c60c372b443a8faf4f23afd47bd4cc235c8432ae0b59cd",
     15: "724f6cf8bacf5c29f4c60c372b443a8faf4f23afd47bd4cc235c8432ae0b59cd",  # same schema; re-runs v14 upgrades
     16: "3d9a53daf31011d115d20e085ba702312966e5160dc87fbe455298484e594ff8",
+    17: "b009a776324f0eff36661cd3a1bba97500918c9b7dc4616693c32e5bfaeff614",
 }
 
 

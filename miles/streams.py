@@ -31,6 +31,7 @@ from stravalib.model import Stream
 from typing_extensions import TypedDict
 
 from . import strava_budget, strava_client
+from .errors import GarminFileError, GarminHttpError
 
 STREAMS_DIR = Path(os.environ.get("MILES_STREAMS_DIR", Path(__file__).parent.parent / "data" / "streams"))
 
@@ -183,11 +184,16 @@ def fetch_and_cache_streams(activity_id: int) -> pd.DataFrame:
     through the other source) gets an empty frame."""
     if has_cached_streams(activity_id):
         return get_stream_dataframe(activity_id)
-    from . import db, source
+    from . import db, garmin_issues, source
 
     if source.is_garmin():
         with db.connection() as conn:
-            raw = source.fetch_streams(conn, activity_id, source.gate(), interactive=True)
+            try:
+                raw = source.fetch_streams(conn, activity_id, source.gate(), interactive=True)
+            except (GarminFileError, GarminHttpError) as e:
+                if not garmin_issues.is_activity_fault(e):
+                    raise
+                raw = None
         if raw is None:
             return pd.DataFrame(columns=_STREAM_COLUMNS)
     else:

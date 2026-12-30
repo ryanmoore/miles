@@ -257,7 +257,8 @@ def connection(opener: Callable[[], sqlite3.Connection] | None = None) -> Iterat
 
 # 15: re-runs the v14 upgrades for databases stamped 14 before plan_log.seq/detail existed.
 # 16: activities.garmin_activity_id (source.py), name_edited_at, description_edited_at.
-SCHEMA_VERSION = 16
+# 17: garmin_file_issues.
+SCHEMA_VERSION = 17
 
 # Sport types a strength session is recorded as on Strava.
 STRENGTH_SPORT_TYPES: tuple[str, ...] = ("WeightTraining", "Workout")
@@ -378,6 +379,16 @@ def init_db(conn: sqlite3.Connection) -> None:
         "CREATE UNIQUE INDEX IF NOT EXISTS activities_garmin_id ON activities(garmin_activity_id) "
         "WHERE garmin_activity_id IS NOT NULL"
     )
+    # Activities whose Garmin file could not be used, and why (garmin_issues.py).
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS garmin_file_issues (
+            activity_id   INTEGER PRIMARY KEY REFERENCES activities(activity_id) ON DELETE CASCADE,
+            reason        TEXT NOT NULL,
+            first_at      TEXT NOT NULL,
+            last_tried_at TEXT NOT NULL,
+            dismissed_at  TEXT
+        )
+    """)
     add_missing_columns(conn, "laps", "raw_json TEXT", "lap_type TEXT", "intensity TEXT", "elapsed_time_s INTEGER")
     add_missing_columns(conn, "weather", "raw_json TEXT")
     # The seed table holds the checkpoints that include casual-effort races (derive
@@ -937,7 +948,7 @@ def upsert_activities(conn: sqlite3.Connection, rows: list[ActivityRow]) -> tupl
         placeholders = ",".join("?" for _ in changed)
         # Everything derived from the old recording goes, so the terrain
         # backfill queues the activity again and the weather pass refetches it.
-        for table in ("terrain_segments", "terrain_segment_dates", "terrain_backfill_failures", "weather"):
+        for table in ("terrain_segments", "terrain_segment_dates", "terrain_backfill_failures", "weather", "garmin_file_issues"):
             conn.execute(f"DELETE FROM {table} WHERE activity_id IN ({placeholders})", changed)
         conn.execute(f"DELETE FROM laps WHERE activity_id IN ({placeholders})", changed)
         conn.execute(

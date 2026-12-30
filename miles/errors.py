@@ -20,6 +20,9 @@ P = ParamSpec("P")
 _SECRET_PAIR = re.compile(r"\b(client_secret|refresh_token|access_token|code|key|token)=['\"]?[^&\s'\"]+", re.IGNORECASE)
 
 MAX_LENGTH = 200
+# Error statuses (Strava's, and Garmin's alike) that describe one activity
+# (deleted, private, unprocessable) rather than the service or the credentials.
+ACTIVITY_ERROR_CODES = (403, 404, 422)
 
 
 class StravaUnavailableError(RuntimeError):
@@ -64,6 +67,11 @@ class GarminNotConfiguredError(SourceNotConfiguredError):
 class GarminUnavailableError(RuntimeError):
     """A Garmin request failed before any response arrived. The message names
     the kind of request and the failure class, never the URL."""
+
+
+class GarminFileError(GarminUnavailableError):
+    """One activity's download is at fault: no FIT in it, or a file that
+    cannot be read."""
 
 
 class GarminHttpError(RuntimeError):

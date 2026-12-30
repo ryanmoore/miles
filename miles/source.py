@@ -24,9 +24,9 @@ from typing import Literal, Protocol, TypeVar
 
 from stravalib.exc import Fault
 
-from . import db, garmin_budget, garmin_client, plan, strava_budget, strava_client
+from . import db, garmin_budget, garmin_client, garmin_issues, plan, strava_budget, strava_client
 from .db import ActivityRow, LapRow
-from .errors import GarminHttpError, SourceNotConfiguredError
+from .errors import GarminFileError, GarminHttpError, SourceNotConfiguredError
 from .races import RUN_SPORT_TYPES
 
 _logger = logging.getLogger(__name__)
@@ -78,11 +78,31 @@ def can_fetch(conn: sqlite3.Connection, activity_id: int) -> bool:
     return garmin_id is not None if is_garmin() else not from_garmin
 
 
+def held_back(conn: sqlite3.Connection) -> set[int]:
+    """Activities a background fetch leaves alone for now: the source is
+    Garmin and their file failed too recently or too long ago to ask again."""
+    return garmin_issues.deferred(conn) if is_garmin() else set()
+
+
+def _from_fit(conn: sqlite3.Connection, activity_id: int, request: Callable[[], T]) -> T:
+    """Run a request served by the activity's FIT file, keeping its issue row
+    up to date."""
+    try:
+        result = request()
+    except (GarminFileError, GarminHttpError) as e:
+        if garmin_issues.is_activity_fault(e):
+            _logger.warning("Garmin file of activity %s could not be used: %s", activity_id, e)
+            garmin_issues.record(conn, activity_id, garmin_issues.reason(e))
+        raise
+    garmin_issues.clear(conn, activity_id)
+    return result
+
+
 def fetch_detail(
     conn: sqlite3.Connection, activity_id: int, gate: RequestGate, *, interactive: bool = False
 ) -> list[LapRow] | None:
     """Store one activity's description and return its laps; None when the
-    configured source cannot serve it. Strava: one detail request (the
+    configured source cannot serve it or its Garmin file is at fault. Strava: one detail request (the
     description is stored as soon as it arrives, so a refused laps request
     keeps it), and the laps endpoint only when the detail carried none.
     Garmin: the FIT file alone (laps; kept for the streams); the description
@@ -93,7 +113,14 @@ def fetch_detail(
             return None
         if from_garmin:
             db.set_activity_description(conn, activity_id, _summary_description(conn, activity_id))
-        return gate.call("fit", lambda: garmin_client.get_laps(activity_id, garmin_id), interactive=interactive)
+        try:
+            return _from_fit(conn, activity_id, lambda: gate.call(
+                "fit", lambda: garmin_client.get_laps(activity_id, garmin_id), interactive=interactive
+            ))
+        except (GarminFileError, GarminHttpError) as e:
+            if not garmin_issues.is_activity_fault(e):
+                raise
+            return None
     if from_garmin:
         return None
     description, maybe_laps = gate.call(
@@ -136,7 +163,9 @@ def fetch_streams(
     if is_garmin():
         if garmin_id is None:
             return None
-        return gate.call("fit", lambda: garmin_client.get_streams(activity_id, garmin_id), interactive=interactive)
+        return _from_fit(conn, activity_id, lambda: gate.call(
+            "fit", lambda: garmin_client.get_streams(activity_id, garmin_id), interactive=interactive
+        ))
     if from_garmin:
         return None
     return gate.call("streams", lambda: strava_client.get_activity_streams(activity_id), interactive=interactive)

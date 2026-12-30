@@ -1,14 +1,18 @@
 import base64
+import gzip
+import io
 import json
 import sqlite3
 import time
+import zipfile
+from datetime import date, timedelta
 
 import pytest
 import requests
 from helpers import activity_row
 
-from miles import db, garmin_budget, garmin_client, plan, source, streams, sync
-from miles.errors import GarminAllowanceLowError, GarminHttpError, SourceNotConfiguredError
+from miles import db, garmin_budget, garmin_client, garmin_issues, plan, source, streams, sync, terrain_backfill
+from miles.errors import GarminAllowanceLowError, GarminFileError, GarminHttpError, SourceNotConfiguredError
 
 GARMIN_ID = 25440100273
 
@@ -349,3 +353,67 @@ def test_the_garmin_source_reports_no_daily_allowance(monkeypatch: pytest.Monkey
 def test_a_failed_garmin_request_is_a_source_http_error() -> None:
     assert source.http_status(GarminHttpError("fit", 404)) == 404
     assert source.http_status(requests.RequestException()) is None
+
+
+def _garmin_runs(conn: sqlite3.Connection, *ids: int) -> None:
+    yesterday = date.today() - timedelta(days=1)
+    rows = [
+        garmin_client.row_from_summary(_summary(
+            i, gmt=f"{yesterday} 0{n}:00:00", startTimeLocal=f"{yesterday} 0{n}:00:00", startLatitude=None))
+        for n, i in enumerate(ids)
+    ]
+    db.upsert_activities(conn, rows)
+    source.link_garmin_rows(conn, rows)
+
+
+def _zip(data: bytes) -> bytes:
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as archive:
+        archive.writestr("1_ACTIVITY.fit", data)
+    return out.getvalue()
+
+
+def test_one_bad_fit_file_does_not_fail_a_garmin_sync_and_is_not_asked_for_again_at_once(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch, garmin: None
+) -> None:
+    bad, good = GARMIN_ID, GARMIN_ID + 1
+    _garmin_runs(conn, bad, good)
+    asked: list[int] = []
+
+    def download(kind: str, path: str, **kwargs: object) -> _FakeResponse:
+        garmin_id = int(path.rsplit("/", 1)[1])
+        asked.append(garmin_id)
+        response = _FakeResponse(200)
+        response.content = _zip(b"junk" if garmin_id == bad else b"good")
+        return response
+
+    real_decode = garmin_client.decode_fit
+    monkeypatch.setattr(garmin_client, "_get", download)
+    monkeypatch.setattr(garmin_client, "decode_fit", lambda data: {"lap_mesgs": [_fit_lap(0)]} if data == b"good" else real_decode(data))
+    monkeypatch.setattr(garmin_client, "list_activities", lambda after=None: iter([]))
+    monkeypatch.setattr(sync.terrain_backfill, "run_backfill", lambda *a, **k: 0)
+    streams.store_fit(good, b"a stored file that no longer decodes")
+
+    sync.run_sync(conn, full=False, history=False)
+    sync.run_sync(conn, full=False, history=False)
+
+    assert sorted(asked) == [bad, good]
+    assert gzip.decompress(streams.fit_path(good).read_bytes()) == b"good"
+    assert not streams.fit_path(bad).exists()
+    assert [tuple(r) for r in conn.execute("SELECT activity_id, reason FROM garmin_file_issues")] == [(bad, garmin_issues.BAD_FILE)]
+    assert conn.execute("SELECT COUNT(*) FROM laps WHERE activity_id = ?", [good]).fetchone()[0] == 1
+
+
+def test_bad_fit_files_are_not_a_service_failure_that_aborts_the_backfill(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch, garmin: None
+) -> None:
+    ids = [GARMIN_ID + i for i in range(terrain_backfill.MAX_CONSECUTIVE_SERVICE_FAILURES + 1)]
+    _garmin_runs(conn, *ids)
+
+    def unreadable(activity_id: int, garmin_id: int) -> None:
+        raise GarminFileError("did not decode")
+
+    monkeypatch.setattr(garmin_client, "get_streams", unreadable)
+
+    assert terrain_backfill.run_backfill(conn, lambda *a: None) == 0
+    assert conn.execute("SELECT COUNT(*) FROM garmin_file_issues").fetchone()[0] == len(ids)

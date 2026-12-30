@@ -16,7 +16,7 @@ from datetime import date, datetime, timezone
 from stravalib.exc import Fault
 
 from . import source, streams, terrain
-from .errors import AllowanceLowError, GarminHttpError, describe_error
+from .errors import ACTIVITY_ERROR_CODES, AllowanceLowError, GarminFileError, GarminHttpError, describe_error
 
 _logger = logging.getLogger(__name__)
 
@@ -27,10 +27,6 @@ _logger = logging.getLogger(__name__)
 BATCH_SIZE = 10
 BATCH_PAUSE_S = 2.0
 
-# Source statuses (Strava's, and Garmin's alike) that describe one activity (deleted, private, unprocessable)
-# rather than the service or the credentials. Only these are held against the
-# activity being fetched.
-ACTIVITY_ERROR_CODES = (403, 404, 422)
 # Consecutive non-activity failures (5xx, no status) tolerated before the run
 # stops; the cause is the service, and every further call would fail the same.
 MAX_CONSECUTIVE_SERVICE_FAILURES = 3
@@ -111,10 +107,11 @@ def run_backfill(
     if total_remaining == 0 and not cached_unsegmented:
         return 0
 
+    held = source.held_back(conn)
     todo_ids = [
         r["activity_id"]
         for r in conn.execute("SELECT activity_id FROM terrain_backfill_queue ORDER BY start_date DESC").fetchall()
-        if only_ids is None or r["activity_id"] in only_ids
+        if (only_ids is None or r["activity_id"] in only_ids) and r["activity_id"] not in held
     ]
     if limit is not None:
         todo_ids = todo_ids[:limit]
@@ -151,6 +148,9 @@ def run_backfill(
             while raw is None:
                 try:
                     raw = source.fetch_streams(conn, activity_id, gate)
+                except GarminFileError as e:
+                    _logger.warning("stream fetch failed for activity %s: %s", activity_id, e)
+                    break
                 except (Fault, GarminHttpError) as e:
                     code = source.http_status(e)
                     if code == 401:

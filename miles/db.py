@@ -258,7 +258,8 @@ def connection(opener: Callable[[], sqlite3.Connection] | None = None) -> Iterat
 # 15: re-runs the v14 upgrades for databases stamped 14 before plan_log.seq/detail existed.
 # 16: activities.garmin_activity_id (source.py), name_edited_at, description_edited_at.
 # 17: garmin_file_issues.
-SCHEMA_VERSION = 17
+# 18: activities.description_checked_at.
+SCHEMA_VERSION = 18
 
 # Sport types a strength session is recorded as on Strava.
 STRENGTH_SPORT_TYPES: tuple[str, ...] = ("WeightTraining", "Workout")
@@ -365,6 +366,7 @@ def init_db(conn: sqlite3.Connection) -> None:
         "dominant_intensity TEXT",
         "laps_synced_at TEXT",
         "description TEXT",
+        "description_checked_at TEXT",  # when the source's description was last asked for
         "hr_excluded_at TEXT",
         # The Garmin Connect activity this row is, when known: equal to
         # activity_id for rows created from Garmin, set by start-time match
@@ -952,7 +954,7 @@ def upsert_activities(conn: sqlite3.Connection, rows: list[ActivityRow]) -> tupl
             conn.execute(f"DELETE FROM {table} WHERE activity_id IN ({placeholders})", changed)
         conn.execute(f"DELETE FROM laps WHERE activity_id IN ({placeholders})", changed)
         conn.execute(
-            "UPDATE activities SET laps_synced_at = NULL, "
+            "UPDATE activities SET laps_synced_at = NULL, description_checked_at = NULL, "
             "description = CASE WHEN description_edited_at IS NOT NULL THEN description END "
             f"WHERE activity_id IN ({placeholders})",
             changed,
@@ -1058,10 +1060,20 @@ def store_activity_laps(conn: sqlite3.Connection, activity_id: int, laps: list[L
 
 
 def set_activity_description(conn: sqlite3.Connection, activity_id: int, description: str | None) -> None:
-    """Store the description a source sent, unless the athlete edited it."""
+    """Store the description a source sent, unless the athlete edited it, and
+    stamp when it was read."""
     conn.execute(
-        "UPDATE activities SET description = ? WHERE activity_id = ? AND description_edited_at IS NULL",
+        "UPDATE activities SET description = CASE WHEN description_edited_at IS NULL THEN ? ELSE description END "
+        "WHERE activity_id = ?",
         [description, activity_id],
+    )
+    mark_description_checked(conn, activity_id)
+
+
+def mark_description_checked(conn: sqlite3.Connection, activity_id: int) -> None:
+    conn.execute(
+        "UPDATE activities SET description_checked_at = ? WHERE activity_id = ?",
+        [datetime.now(timezone.utc).isoformat(), activity_id],
     )
     conn.commit()
 

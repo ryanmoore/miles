@@ -141,8 +141,10 @@ def _summary_description(conn: sqlite3.Connection, activity_id: int) -> str:
     return row[0] if row is not None and isinstance(row[0], str) else ""
 
 
-def fetch_description(conn: sqlite3.Connection, activity_id: int, gate: RequestGate) -> str | None:
-    """The description alone, for a page; None when the source cannot serve
+def fetch_description(
+    conn: sqlite3.Connection, activity_id: int, gate: RequestGate, *, interactive: bool = True
+) -> str | None:
+    """The description alone; None when the source cannot serve
     it. Garmin's costs no request (_summary_description)."""
     garmin_id, from_garmin = _ids(conn, activity_id)
     if from_garmin:
@@ -151,7 +153,7 @@ def fetch_description(conn: sqlite3.Connection, activity_id: int, gate: RequestG
         return None
     if from_garmin:
         return None
-    return gate.call("detail", lambda: strava_client.get_activity_detail(activity_id)[0], interactive=True)
+    return gate.call("detail", lambda: strava_client.get_activity_detail(activity_id)[0], interactive=interactive)
 
 
 def fetch_streams(

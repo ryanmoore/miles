@@ -7,16 +7,23 @@ import time
 import urllib.error
 from collections import defaultdict
 from collections.abc import Collection
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import cast
 
 import click
+from stravalib.exc import Fault
 from typing_extensions import TypedDict
 
 from . import db, elevation, garmin_client, outbound, plan, source, strava_budget, strava_client, streams, terrain, terrain_backfill, weather as weather_module
 from .classifier import classify_workout
 from .derive import derive_all
-from .errors import AllowanceLowError, SourceNotConfiguredError, describe_error
+from .errors import (
+    ACTIVITY_ERROR_CODES,
+    AllowanceLowError,
+    SourceNotConfiguredError,
+    StravaUnavailableError,
+    describe_error,
+)
 from .races import run_sport_filter
 
 _logger = logging.getLogger(__name__)
@@ -27,6 +34,11 @@ DEFAULT_HISTORY_LIMIT = 900
 RECENT_RUN_LAP_COUNT = 10
 # An incremental sync lists activities this far before the newest stored one.
 INCREMENTAL_LOOKBACK = timedelta(days=30)
+
+# Descriptions are often written after the first sync, so a run this recent has
+# its Strava description re-read, at most this often.
+DESCRIPTION_WINDOW = timedelta(days=7)
+DESCRIPTION_MIN_AGE = timedelta(hours=6)
 
 # A page opened or refocused starts a sync only when the last one finished
 # longer ago than this and the day's Strava calls used are under the cap,
@@ -327,6 +339,37 @@ def _pass_details(conn: sqlite3.Connection, new_run_ids: Collection[int], gate: 
             conn.rollback()
 
 
+def _pass_descriptions(conn: sqlite3.Connection, gate: source.RequestGate) -> None:
+    """Re-read the Strava description of recent runs. Stops quietly at the
+    Strava reserve, and never fails the sync."""
+    sport_clause, sport_params = run_sport_filter()
+    due = conn.execute(f"""
+        SELECT activity_id FROM activities
+        WHERE {sport_clause} AND start_date >= ? AND description_edited_at IS NULL
+          AND garmin_activity_id IS NOT activity_id
+          AND (description_checked_at IS NULL OR description_checked_at < ?)
+        ORDER BY start_date DESC
+    """, [
+        *sport_params,
+        (date.today() - DESCRIPTION_WINDOW).isoformat(),
+        (datetime.now(timezone.utc) - DESCRIPTION_MIN_AGE).isoformat(),
+    ]).fetchall()
+    for row in due:
+        activity_id = row["activity_id"]
+        try:
+            description = source.fetch_description(conn, activity_id, gate, interactive=False)
+        except AllowanceLowError as e:
+            _logger.info("description refresh stopped: %s", e)
+            return
+        except (Fault, StravaUnavailableError) as e:
+            _logger.warning("description refresh failed for activity %s: %s", activity_id, describe_error(e, None))
+            if source.http_status(e) not in ACTIVITY_ERROR_CODES:
+                return
+            db.mark_description_checked(conn, activity_id)
+        else:
+            db.set_activity_description(conn, activity_id, description)
+
+
 def _note_terrain_rebuilding(progress: SyncProgress) -> None:
     _logger.info("Streams skipped: a terrain model rebuild is running; a later sync will fetch them.")
     progress.phase("streams-skipped-terrain-rebuilding")
@@ -493,6 +536,8 @@ def _run(
     _derive(conn, progress)
     progress.mark_current()
 
+    if not source.is_garmin():
+        _pass_descriptions(conn, gate)
     _pass_weather(conn, progress)
     if history:
         _pass_history(conn, history_limit, gate, progress)

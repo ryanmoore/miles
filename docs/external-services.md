@@ -283,7 +283,9 @@ date, or the cut time of tiles uploaded from a local file) and `refresh_suggeste
 - **Volume:** one list request per sync, one detail request per new workout
   (its laps and description come from the same response), one stream request per
   new run, plus up to 900 detail and 900 stream requests of history per sync
-  while any remain. Token refreshes are separate and are not counted against
+  while any remain. A sync also re-reads the description of each run from the
+  last 7 days, one detail request per run at most once every 6 hours, inside
+  the same reserve. Token refreshes are separate and are not counted against
   the read allowance; they are recorded in the ledger as kind `token`.
 
 ### Garmin Connect Personal API

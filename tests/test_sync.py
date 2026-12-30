@@ -1,4 +1,5 @@
 import sqlite3
+from datetime import date
 
 import pytest
 from click.testing import CliRunner
@@ -516,3 +517,42 @@ def test_weather_arriving_after_the_early_derive_is_derived_before_the_run_ends(
     sync.run_sync(conn, full=False, history=False, progress=sync.SyncProgress())
 
     assert _dirty_since(conn) is None
+
+
+def test_a_sync_rereads_recent_runs_descriptions_without_overwriting_edits_or_failing(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    today = f"{date.today()}T08:00:00"
+    listed = [_row(1, today, workout_type=3), _row(2, today), _row(3, today), _row(4, today), _row(5, "2026-01-05T08:00:00")]
+    db.upsert_activities(conn, listed)
+    db.edit_activity_text(conn, 3, description="mine")
+    conn.execute("UPDATE activities SET laps_synced_at = 'done' WHERE activity_id > 1")
+    conn.commit()
+    asked: list[int] = []
+    text = {1: "first", 2: "later"}
+
+    def detail(activity_id: int):
+        asked.append(activity_id)
+        if activity_id not in text:
+            raise strava_fault(404)
+        return text[activity_id], []
+
+    monkeypatch.setattr(strava_client, "get_activities", lambda after_ts=None: iter(listed))
+    monkeypatch.setattr(strava_client, "get_activity_detail", detail)
+    monkeypatch.setattr(sync.terrain_backfill, "run_backfill", lambda *a, **k: 0)
+
+    sync.run_sync(conn, full=False, history=False)
+
+    # 1 is a workout: its laps request carried the description, so it is not asked twice.
+    assert sorted(asked) == [1, 2, 4]  # 5 is too old, 3 is the athlete's
+    assert conn.execute("SELECT description FROM activities WHERE activity_id = 3").fetchone()[0] == "mine"
+
+    asked.clear()
+    sync.run_sync(conn, full=False, history=False)
+    assert asked == []
+
+    conn.execute("UPDATE activities SET description_checked_at = '2000-01-01'")
+    text.update({2: "", 4: "now there"})
+    sync.run_sync(conn, full=False, history=False)
+    got = dict(conn.execute("SELECT activity_id, description FROM activities WHERE activity_id IN (2, 4)").fetchall())
+    assert got == {2: "", 4: "now there"}

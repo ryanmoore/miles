@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 from stravalib.model import Stream
 
-from miles import streams
+from miles import strava_client, streams
 from miles.streams import (
     _build_dataframe,
     cache_streams,
@@ -206,7 +206,7 @@ def test_fetch_and_cache_streams_fetches_once_when_the_raw_file_is_missing(monke
         calls.append(activity_id)
         return {"time": _stream([0, 1]), "distance": _stream([0.0, 5.0], "distance", "distance")}
 
-    monkeypatch.setattr(streams.strava_client, "get_activity_streams", fake_get_raw)
+    monkeypatch.setattr(strava_client, "get_activity_streams", fake_get_raw)
     df = fetch_and_cache_streams(777)
     assert calls == [777]
     assert list(df["distance_m"]) == [0.0, 5.0]

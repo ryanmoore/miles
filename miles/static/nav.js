@@ -127,12 +127,42 @@ function renderNav() {
   tabSyncBtn.type = "button";
   tabSyncBtn.className = "tabbar-item tabbar-sync";
   const syncBtns = [syncBtn, tabSyncBtn];
+  let syncTitle = "Sync";
+
+  // The header's link to the Sync status page is always there and turns into
+  // the warning; the phone tab bar shows one only while there is a warning
+  // (the More sheet has the page otherwise).
+  const statusLink = document.createElement("a");
+  statusLink.href = "/sync.html";
+  statusLink.className = "workbook-link sync-status-link";
+  const tabWarning = document.createElement("a");
+  tabWarning.href = "/sync.html";
+  tabWarning.className = "tabbar-item tabbar-warning";
+  tabWarning.textContent = "!";
+  tabWarning.hidden = true;
+
+  function setWarning(warning) {
+    const label = warning ? `Sync needs attention: ${warning}` : "Sync status";
+    for (const a of [statusLink, tabWarning]) {
+      a.title = label;
+      a.setAttribute("aria-label", label);
+    }
+    statusLink.textContent = warning ? "!" : "ⓘ";
+    statusLink.classList.toggle("warn", Boolean(warning));
+    tabWarning.hidden = !warning;
+  }
+
+  function applyStatus(data) {
+    syncTitle = `Sync from ${data.source_names}`;
+    setWarning(data.warning);
+    if (!syncBtn.disabled) resetSync();
+  }
 
   function setSync(full, short, { disabled = true, title = null } = {}) {
     syncBtn.textContent = full;
     tabSyncBtn.textContent = short;
-    syncBtn.title = title ?? "Sync from Strava";
-    tabSyncBtn.title = title ?? (disabled ? full : "Sync from Strava");
+    syncBtn.title = title ?? syncTitle;
+    tabSyncBtn.title = title ?? (disabled ? full : syncTitle);
     tabSyncBtn.setAttribute("aria-label", tabSyncBtn.title);
     for (const b of syncBtns) b.disabled = disabled;
   }
@@ -192,6 +222,7 @@ function renderNav() {
     try {
       const res = await fetch("/api/sync/status");
       const data = await res.json();
+      applyStatus(data);
       if (data.status === "running") {
         showRunning(data);
         setTimeout(pollSync, 1000);
@@ -210,9 +241,11 @@ function renderNav() {
     }
   }
 
+  setWarning(null);
   resetSync();
   for (const b of syncBtns) b.addEventListener("click", startSync);
   header.insertBefore(syncBtn, nav);
+  header.insertBefore(statusLink, nav);
 
   // On a page load or return to the foreground: resume the indicator if a sync
   // started elsewhere is still running, else start one when the server says
@@ -222,6 +255,7 @@ function renderNav() {
     try {
       const res = await fetch("/api/sync/status");
       const data = await res.json();
+      applyStatus(data);
       if (data.status === "running") {
         showRunning(data);
         setTimeout(pollSync, 1000);
@@ -236,6 +270,7 @@ function renderNav() {
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") syncOnOpen();
   });
+  window.addEventListener("sync-issues-changed", syncOnOpen);
   // --- end sync button ---
 
   // Workbook is a utility page (collected one-off analyses), not a primary
@@ -262,20 +297,20 @@ function renderNav() {
   // --- end build/version info ---
 
   document.body.insertBefore(header, document.body.firstChild);
-  document.body.appendChild(renderTabbar(path, tabSyncBtn));
+  document.body.appendChild(renderTabbar(path, tabSyncBtn, tabWarning));
 }
 
 // Phone bottom bar (theme.css hides it from 640px, and hides the header
-// below it): Sync, the flat NAV_LINKS as tabs, then "More" opening a sheet
+// below it): Sync, its warning, the flat NAV_LINKS as tabs, then "More" opening a sheet
 // with the grouped links and Workbook.
-function renderTabbar(path, syncBtn) {
+function renderTabbar(path, syncBtn, warningLink) {
   const frag = document.createDocumentFragment();
   const bar = document.createElement("nav");
   bar.className = "tabbar";
   bar.setAttribute("aria-label", "Primary");
-  bar.appendChild(syncBtn);
+  bar.append(syncBtn, warningLink);
 
-  const sheetLinks = [{ href: "/workbook.html", label: "Workbook" }];
+  const sheetLinks = [{ href: "/workbook.html", label: "Workbook" }, { href: "/sync.html", label: "Sync status" }];
   for (const entry of NAV_LINKS) {
     if (entry.children) {
       sheetLinks.unshift(...entry.children);

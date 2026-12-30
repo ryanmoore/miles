@@ -10,8 +10,8 @@ STREAM_DERIVE_VERSION marks a change to that derivation, so results keyed to
 it (terrain.model_version_tag()) are re-derived from the raw file, not
 refetched.
 
-With MILES_SOURCE=garmin the streams are converted from the activity's
-original FIT file, itself kept as ground truth under STREAMS_DIR/fit/
+With MILES_SOURCE=garmin, or strava+garmin for a run whose file can be used,
+the streams are converted from the activity's original FIT file, itself kept as ground truth under STREAMS_DIR/fit/
 (fit_path), so a fix to the conversion needs no download.
 
 A *.parquet file cached by an earlier version is ignored: it lost per-stream
@@ -30,7 +30,6 @@ import pandas as pd
 from stravalib.model import Stream
 from typing_extensions import TypedDict
 
-from . import strava_budget, strava_client
 from .errors import GarminFileError, GarminHttpError
 
 STREAMS_DIR = Path(os.environ.get("MILES_STREAMS_DIR", Path(__file__).parent.parent / "data" / "streams"))
@@ -186,18 +185,15 @@ def fetch_and_cache_streams(activity_id: int) -> pd.DataFrame:
         return get_stream_dataframe(activity_id)
     from . import db, garmin_issues, source
 
-    if source.is_garmin():
-        with db.connection() as conn:
-            try:
-                raw = source.fetch_streams(conn, activity_id, source.gate(), interactive=True)
-            except (GarminFileError, GarminHttpError) as e:
-                if not garmin_issues.is_activity_fault(e):
-                    raise
-                raw = None
-        if raw is None:
-            return pd.DataFrame(columns=_STREAM_COLUMNS)
-    else:
-        raw = strava_budget.Gate().call("streams", lambda: strava_client.get_activity_streams(activity_id), interactive=True)
+    with db.connection() as conn:
+        try:
+            raw = source.fetch_streams(conn, activity_id, source.gate(), interactive=True)
+        except (GarminFileError, GarminHttpError) as e:
+            if not garmin_issues.is_activity_fault(e):
+                raise
+            raw = None
+    if raw is None:
+        return pd.DataFrame(columns=_STREAM_COLUMNS)
     return cache_streams(activity_id, raw)
 
 

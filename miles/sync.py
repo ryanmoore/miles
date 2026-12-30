@@ -14,7 +14,7 @@ import click
 from stravalib.exc import Fault
 from typing_extensions import TypedDict
 
-from . import db, elevation, garmin_client, outbound, plan, source, strava_budget, strava_client, streams, terrain, terrain_backfill, weather as weather_module
+from . import db, elevation, garmin_client, garmin_issues, outbound, plan, source, strava_budget, strava_client, streams, terrain, terrain_backfill, weather as weather_module
 from .classifier import classify_workout
 from .derive import derive_all
 from .errors import (
@@ -53,6 +53,9 @@ META_LAST_FAILURE = "last_sync_failed_at"
 META_LAST_ERROR = "last_sync_error"
 META_LAST_DURATION = "last_sync_duration_s"
 META_LAST_NEW = "last_sync_new_activities"
+# strava+garmin: why Garmin's activities could not be listed, cleared by the
+# next listing that works.
+META_GARMIN_ERROR = "garmin_listing_error"
 # The last history pass's failure, cleared when a pass completes.
 META_HISTORY_ERROR = "history_pass_error"
 
@@ -254,10 +257,31 @@ def _pass_activities(
         source.link_garmin_rows(conn, rows)
     for activity_id in changed_ids:
         streams.discard_raw_streams(activity_id)
+    if isinstance(gate, source.CombinedGate):
+        _link_garmin(conn, after, gate)
 
     total = conn.execute("SELECT COUNT(*) FROM activities").fetchone()[0]
     _logger.info("Done. %s new/updated. %s total in DB.", rewritten, total)
     return rewritten, new_run_ids
+
+
+def _link_garmin(conn: sqlite3.Connection, after: str | None, gate: source.CombinedGate) -> None:
+    """strava+garmin: link the listed range to Garmin. A failure is recorded,
+    not raised: the sync goes on with Strava."""
+    try:
+        summaries = gate.garmin.call(
+            "activities", lambda: list(garmin_client.list_activities(after)), interactive=True
+        )
+        # Only the links are wanted: the rows it returns for storing are dropped.
+        source.resolve_garmin_listing(conn, summaries)
+    except Exception as e:
+        conn.rollback()
+        gate.garmin_down = garmin_issues.reason(e)
+        _logger.warning("Garmin listing failed: %s", describe_error(e, None))
+        _set_meta(conn, META_GARMIN_ERROR, describe_error(e))
+    else:
+        conn.execute("DELETE FROM meta WHERE key = ?", (META_GARMIN_ERROR,))
+        conn.commit()
 
 
 def _derive(conn: sqlite3.Connection, progress: SyncProgress) -> None:
@@ -368,6 +392,33 @@ def _pass_descriptions(conn: sqlite3.Connection, gate: source.RequestGate) -> No
             db.mark_description_checked(conn, activity_id)
         else:
             db.set_activity_description(conn, activity_id, description)
+
+
+def _pass_garmin_retries(conn: sqlite3.Connection, gate: source.CombinedGate) -> None:
+    """strava+garmin: try again for the Garmin file of recent runs that fell
+    back to Strava. A file that works replaces the cached streams and the run's
+    terrain segments."""
+    if gate.garmin_down:
+        return
+    segmented: list[date] = []
+    for activity_id, start_date in garmin_issues.due_retries(conn):
+        raw = source.fit_streams(conn, activity_id, gate)
+        if raw is None:
+            continue
+        streams.cache_streams(activity_id, raw)
+        # Without its dates row the run is segmented again, here or (if this
+        # fails) by the history pass.
+        for table in ("terrain_segment_dates", "terrain_backfill_failures"):
+            conn.execute(f"DELETE FROM {table} WHERE activity_id = ?", [activity_id])
+        db.mark_derive_dirty(conn, start_date[:10])
+        conn.commit()
+        try:
+            if terrain.segment_or_record_failure(conn, activity_id, fetch_dem=True) is not None:
+                segmented.append(date.fromisoformat(start_date[:10]))
+        except (elevation.ElevationFetchError, terrain.TerrainRebuildingError) as e:
+            _logger.warning("Terrain segments of activity %s wait for a later sync: %s", activity_id, describe_error(e, None))
+    if segmented:
+        terrain.backfill_snapshots(conn, terrain.ROLLING_WINDOW_DAYS, since=min(segmented))
 
 
 def _note_terrain_rebuilding(progress: SyncProgress) -> None:
@@ -531,6 +582,8 @@ def _run(
         _logger.info("Plan %s auto-completed (matching race synced).", completed_plan_id)
 
     _pass_details(conn, new_run_ids, gate, progress)
+    if isinstance(gate, source.CombinedGate):
+        _pass_garmin_retries(conn, gate)
     # Readable from here; weather (heat-adjusted lap intensity) and history
     # mark their rows dirty again and the final derive picks them up.
     _derive(conn, progress)
@@ -547,6 +600,13 @@ def _run(
     # can tell how fresh the synced data is without guessing from activities.
     _set_meta(conn, META_LAST_SUCCESS, datetime.now(timezone.utc).isoformat())
     return new_count
+
+
+def last_sync_failed(conn: sqlite3.Connection) -> bool:
+    """Whether a sync has failed since the last one that succeeded."""
+    failure = db.get_meta(conn, META_LAST_FAILURE)
+    success = db.get_meta(conn, META_LAST_SUCCESS)
+    return failure is not None and (success is None or failure > success)
 
 
 def _set_meta(conn: sqlite3.Connection, key: str, value: str) -> None:

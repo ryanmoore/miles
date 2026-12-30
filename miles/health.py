@@ -40,7 +40,7 @@ def _sync_reasons(conn: sqlite3.Connection, now: datetime, max_age_hours: float,
     details["last_sync_success"] = last_success
     details["last_sync_failure"] = last_failure
     reasons: list[str] = []
-    if last_failure is not None and (last_success is None or last_failure > last_success):
+    if sync.last_sync_failed(conn):
         error = get_meta(conn, sync.META_LAST_ERROR)
         details["last_sync_error"] = error
         reasons.append("last sync failed")
@@ -52,6 +52,14 @@ def _sync_reasons(conn: sqlite3.Connection, now: datetime, max_age_hours: float,
         if age > timedelta(hours=max_age_hours):
             reasons.append(f"no successful sync in {age.total_seconds() / 3600:.0f} h (limit {max_age_hours:g} h)")
     return reasons
+
+
+def _garmin_listing_reasons(conn: sqlite3.Connection, details: dict[str, object]) -> list[str]:
+    error = get_meta(conn, sync.META_GARMIN_ERROR)
+    if error is None or not source.is_combined():
+        return []
+    details["garmin_listing_error"] = error
+    return ["Garmin activities could not be listed; new runs use Strava's recording"]
 
 
 def _throttle_reasons(conn: sqlite3.Connection, now: datetime, details: dict[str, object]) -> list[str]:
@@ -66,7 +74,7 @@ def _throttle_reasons(conn: sqlite3.Connection, now: datetime, details: dict[str
 
 
 def _credential_reasons(conn: sqlite3.Connection, now: datetime, details: dict[str, object]) -> list[str]:
-    service = source.name()
+    service = "garmin" if source.is_garmin() else "strava"
     rows = events.recent(conn, status=401, since=now - THROTTLE_WINDOW, service=service)
     if not rows:
         return []
@@ -118,6 +126,7 @@ def check(conn: sqlite3.Connection, *, verbose: bool = False, now: datetime | No
         *_sync_reasons(conn, now, sync_max_age_hours(), details),
         *_throttle_reasons(conn, now, details),
         *_credential_reasons(conn, now, details),
+        *_garmin_listing_reasons(conn, details),
         *_job_reasons(conn, now, details),
     ]
     result: Health = {"status": "attention" if reasons else "ok"}

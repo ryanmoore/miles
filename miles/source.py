@@ -1,7 +1,9 @@
 """Which service activities are synced from, and the per-activity fetches
 that differ between them.
 
-MILES_SOURCE picks it: `strava` (the default) or `garmin`. The activity
+MILES_SOURCE picks it: `strava` (the default), `garmin`, or `strava+garmin`
+(Strava supplies everything but the recording, which comes from the run's
+Garmin FIT file, with Strava's streams as the fallback). The activity
 listing lives in sync.py; everything that fetches one activity's detail,
 laps or streams goes through here, so the sync passes, the terrain backfill
 and the API's on-demand fetches work with either source.
@@ -11,7 +13,9 @@ Garmin have activity_id = garmin_activity_id; a Strava row matched to its
 Garmin twin by start time gets garmin_activity_id set and keeps its Strava id,
 name, tags and everything attached to them. Garmin can serve laps and streams
 for any row with a garmin_activity_id; Strava only for rows it created. A row
-the configured source cannot serve gets None back, never a request.
+the configured source cannot serve gets None back, never a request. In
+strava+garmin, rows are listed from Strava, Garmin's listing only links them,
+and is_garmin() is False, so everything but streams takes the Strava path.
 """
 
 import json
@@ -20,13 +24,13 @@ import os
 import sqlite3
 from collections.abc import Callable, Iterable, Mapping
 from datetime import date
-from typing import Literal, Protocol, TypeVar
+from typing import Literal, Protocol, TypeVar, cast
 
 from stravalib.exc import Fault
 
 from . import db, garmin_budget, garmin_client, garmin_issues, plan, strava_budget, strava_client
 from .db import ActivityRow, LapRow
-from .errors import GarminFileError, GarminHttpError, SourceNotConfiguredError
+from .errors import GarminFileError, GarminHttpError, SourceNotConfiguredError, describe_error
 from .races import RUN_SPORT_TYPES
 
 _logger = logging.getLogger(__name__)
@@ -34,7 +38,10 @@ _logger = logging.getLogger(__name__)
 T = TypeVar("T")
 
 SOURCE_ENV = "MILES_SOURCE"
-SourceName = Literal["strava", "garmin"]
+SourceName = Literal["strava", "garmin", "strava+garmin"]
+# How far the FIT file's distance may be from Strava's before the recording is
+# taken to have been trimmed or edited on Strava.
+LENGTH_TOLERANCE = 0.02
 
 
 class RequestGate(Protocol):
@@ -47,15 +54,32 @@ def name() -> SourceName:
         return "strava"
     if raw == "garmin":
         return "garmin"
-    raise SourceNotConfiguredError(f"{SOURCE_ENV} must be 'strava' or 'garmin'")
+    if raw == "strava+garmin":
+        return "strava+garmin"
+    raise SourceNotConfiguredError(f"{SOURCE_ENV} must be 'strava', 'garmin' or 'strava+garmin'")
 
 
 def is_garmin() -> bool:
     return name() == "garmin"
 
 
+def is_combined() -> bool:
+    return name() == "strava+garmin"
+
+
 def label() -> str:
     return "Garmin" if is_garmin() else "Strava"
+
+
+class CombinedGate(strava_budget.Gate):
+    """strava+garmin's gate for one run or page: Strava requests go through it,
+    Garmin's through `garmin`, never waiting (interactive). `garmin_down` holds
+    why Garmin failed as a whole, so the rest of the run does not ask it again."""
+
+    def __init__(self, reserve: int | None = None, on_wait: Callable[[str], None] | None = None) -> None:
+        super().__init__(reserve, on_wait=on_wait)
+        self.garmin = garmin_budget.Gate()
+        self.garmin_down: str | None = None
 
 
 def gate(reserve: int | None = None, on_wait: Callable[[str], None] | None = None) -> RequestGate:
@@ -63,6 +87,8 @@ def gate(reserve: int | None = None, on_wait: Callable[[str], None] | None = Non
     daily reserve; Garmin has none."""
     if is_garmin():
         return garmin_budget.Gate(on_wait=on_wait)
+    if is_combined():
+        return CombinedGate(reserve, on_wait=on_wait)
     return strava_budget.Gate(reserve, on_wait=on_wait)
 
 
@@ -156,11 +182,60 @@ def fetch_description(
     return gate.call("detail", lambda: strava_client.get_activity_detail(activity_id)[0], interactive=interactive)
 
 
+def fit_streams(conn: sqlite3.Connection, activity_id: int, gate: CombinedGate) -> Mapping[str, object] | None:
+    """strava+garmin: the streams from a run's Garmin FIT file, or None after
+    recording why they cannot be used. No Garmin failure is raised. Also None,
+    with nothing recorded, for what Garmin is not asked about: a Strava
+    activity that is not a run, or a manual entry with no Garmin twin."""
+    row = conn.execute(
+        "SELECT garmin_activity_id, sport_type, distance_m, json_extract(raw_json, '$.manual') "
+        "FROM activities WHERE activity_id = ?",
+        [activity_id],
+    ).fetchone()
+    if row is None:
+        return None
+    garmin_id, sport, distance_m, manual = row
+    from_garmin = garmin_id == activity_id
+    if not from_garmin and (sport not in RUN_SPORT_TYPES or (garmin_id is None and manual)):
+        return None
+    if gate.garmin_down:
+        why = gate.garmin_down
+    elif garmin_id is None:
+        why = garmin_issues.NO_MATCH
+    else:
+        try:
+            raw = gate.garmin.call(
+                "fit", lambda: garmin_client.get_streams(activity_id, garmin_id), interactive=True
+            )
+            if not raw:
+                why = garmin_issues.BAD_FILE
+            elif not from_garmin and _length_differs(raw, distance_m):
+                why = garmin_issues.LENGTH
+            else:
+                garmin_issues.clear(conn, activity_id)
+                return raw
+        except Exception as e:
+            _logger.warning("Garmin file of activity %s could not be used: %s", activity_id, describe_error(e, None))
+            why = garmin_issues.reason(e)
+            if garmin_issues.is_service_fault(e):
+                gate.garmin_down = why
+    garmin_issues.record(conn, activity_id, why)
+    return None
+
+
+def _length_differs(raw: Mapping[str, dict[str, object]], distance_m: float | None) -> bool:
+    if not distance_m:
+        return False
+    recorded = cast(list[float | None], raw["distance"]["data"])[-1] or 0.0
+    return abs(recorded - distance_m) > LENGTH_TOLERANCE * distance_m
+
+
 def fetch_streams(
     conn: sqlite3.Connection, activity_id: int, gate: RequestGate, *, interactive: bool = False
 ) -> Mapping[str, object] | None:
     """Raw stream data for streams.cache_streams; None when the configured
-    source cannot serve the activity."""
+    source cannot serve the activity (in strava+garmin, also when a
+    Garmin-created row's file cannot be used just now)."""
     garmin_id, from_garmin = _ids(conn, activity_id)
     if is_garmin():
         if garmin_id is None:
@@ -168,6 +243,12 @@ def fetch_streams(
         return _from_fit(conn, activity_id, lambda: gate.call(
             "fit", lambda: garmin_client.get_streams(activity_id, garmin_id), interactive=interactive
         ))
+    if isinstance(gate, CombinedGate):
+        if from_garmin and not interactive and activity_id in garmin_issues.deferred(conn):
+            return None
+        raw = fit_streams(conn, activity_id, gate)
+        if raw is not None:
+            return raw
     if from_garmin:
         return None
     return gate.call("streams", lambda: strava_client.get_activity_streams(activity_id), interactive=interactive)

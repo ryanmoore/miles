@@ -22,7 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.responses import Response
 from starlette.types import Scope
 
-from . import areas, db, heat, outbound, plan, route_search, routes, source, strava_budget, strava_client, streams, sync, terrain
+from . import areas, db, heat, outbound, plan, route_search, routes, source, strava_budget, strava_client, streams, sync, sync_api, terrain
 from .build_paces import PaceClaim, pace_claims
 from .fitness import FT_PER_M
 from .classifier import LAP_MIN_DISTANCE_M, LAP_MIN_MOVING_TIME_S, WORKOUT_LABEL_PATTERNS, classify_workout
@@ -193,6 +193,8 @@ def _fetch_interactive_laps(conn: sqlite3.Connection, activity_id: int) -> None:
     source allowance's reserve nothing is spent and the laps stay unfetched;
     an activity the configured source cannot serve keeps none."""
     with suppress(AllowanceLowError):
+        if not source.is_garmin() and not source.can_fetch(conn, activity_id):
+            return
         if source.is_garmin():
             laps = source.fetch_detail(conn, activity_id, source.gate(), interactive=True)
             if laps is not None:
@@ -765,6 +767,7 @@ class ActivityDetail(TypedDict):
     workout_label: str | None
     hr_excluded: bool  # the athlete flagged this HR as wrong: shown here, left out of every chart
     polyline: str | None
+    garmin_note: str | None  # why the run's Garmin file could not be used
 
 
 @app.get("/api/activity-detail")
@@ -861,6 +864,7 @@ def get_activity_detail(id: int) -> ActivityDetail:
         weather_attribution=WEATHER_ATTRIBUTION if row["temp_f_avg"] is not None else None,
         strava_url=row["strava_url"],
         polyline=polyline,
+        garmin_note=sync_api.activity_note(conn, id),
     )
 
 
@@ -1715,12 +1719,17 @@ def trigger_sync(history: bool = False) -> SyncTriggerResponse:
 
 class SyncStatusResponse(sync.SyncStatus):
     sync_on_open: bool  # the server's call on whether a page that just opened should start a sync
+    source_names: str  # who a sync asks, for the Sync button's label
+    warning: str | None  # why the nav shows its warning marker
 
 
 @app.get("/api/sync/status")
 def sync_status() -> SyncStatusResponse:
     with db.connection() as conn:
-        return SyncStatusResponse(**sync.PROGRESS.snapshot(), sync_on_open=sync.sync_on_open(conn))
+        return SyncStatusResponse(
+            **sync.PROGRESS.snapshot(), sync_on_open=sync.sync_on_open(conn),
+            source_names=sync_api.source_names(), warning=sync_api.warning(conn),
+        )
 
 
 ICON_DIR_ENV = "MILES_ICON_DIR"
@@ -1750,6 +1759,7 @@ app.include_router(plan_api_router)
 app.include_router(plan_compare_router)
 app.include_router(routes_api_router)
 app.include_router(searches_api_router)
+app.include_router(sync_api.router)
 app.include_router(terrain_api_router)
 
 # Lift the MCP transport's exact-path /mcp route onto this app directly.

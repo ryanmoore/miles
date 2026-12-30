@@ -210,6 +210,13 @@ body {
 }
 .workbook-link:hover { color: var(--text); border-color: var(--text-secondary); }
 .workbook-link.active { color: var(--accent); border-color: var(--accent); }
+.sync-status-link.warn, .sync-status-link.warn:hover {
+  background: var(--series-8);
+  border-color: var(--series-8);
+  color: #fff;
+  font-weight: 700;
+  padding: 2px 11px;
+}
 .build-version {
   margin-left: auto;
   font-size: 0.7rem;
@@ -264,6 +271,9 @@ body {
 }
 .tabbar-sync { color: var(--text-secondary); padding: 0 0.625rem; }
 .tabbar-sync:disabled { opacity: 0.6; cursor: default; }
+.tabbar:has(.tabbar-warning:not([hidden])) { grid-template-columns: auto auto repeat(4, minmax(0, 1fr)); }
+.tabbar-warning[hidden] { display: none; }
+.tabbar-warning { padding: 0 0.875rem; color: var(--series-8); font-size: 1.25rem; font-weight: 800; }
 .tabbar-sheet-backdrop {
   position: fixed;
   inset: 0;

@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Miles · Sync status</title>
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="/theme.css">
+  <style>
+    .sync-view { max-width: 52rem; }
+    .sync-view h1 { margin-bottom: 1rem; }
+    .sync-view dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.375rem 1rem; font-size: 0.8125rem; }
+    .sync-view dt { color: var(--muted); }
+    .sync-view dd { overflow-wrap: anywhere; }
+    .sync-view .problem { color: var(--series-6); }
+    .sync-view ul { list-style: none; }
+    .sync-view li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; padding: 0.625rem 0; border-top: 1px solid var(--border); font-size: 0.8125rem; }
+    .sync-view li:first-child { border-top: 0; }
+    .sync-view li a { color: var(--accent); text-decoration: none; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+    .sync-view .when { color: var(--muted); font-variant-numeric: tabular-nums; }
+    .sync-view .why { flex-basis: 100%; color: var(--text-secondary); }
+    .sync-view .tried { flex: 1; color: var(--muted); font-size: 0.75rem; }
+    .sync-view .used { margin-left: auto; color: var(--text-secondary); }
+    .sync-view .hint { font-size: 0.75rem; color: var(--muted); margin-bottom: 0.25rem; }
+    .sync-view .skeleton-row { height: 3rem; margin-bottom: 0.5rem; }
+  </style>
+</head>
+<body>
+<script src="/nav.js"></script>
+<script src="/charts.js"></script>
+
+<main class="sync-view page-view">
+  <h1>Sync status</h1>
+
+  <section class="chart-panel">
+    <div class="chart-panel-title">Last sync</div>
+    <div id="summary"><div class="skeleton skeleton-row"></div><div class="skeleton skeleton-row"></div></div>
+  </section>
+
+  <section class="chart-panel" id="issues-panel">
+    <div class="chart-panel-title" id="issues-title">Runs with a Garmin file problem</div>
+    <p class="hint" id="issues-hint"></p>
+    <div id="issues"><div class="skeleton skeleton-row"></div></div>
+  </section>
+
+  <section class="chart-panel" id="recent-panel">
+    <div class="chart-panel-title">Recent runs: which recording is used</div>
+    <div id="recent"><div class="skeleton skeleton-row"></div></div>
+  </section>
+</main>
+
+<script>
+  const MODES = {
+    strava: 'Strava',
+    garmin: 'Garmin Connect',
+    'strava+garmin': 'Strava, with recordings from Garmin’s files',
+  };
+  const RECORDINGS = { garmin: 'Garmin file', strava: 'Strava' };
+
+  const stamp = (iso) => iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'never';
+  const day = (date) => date
+    ? new Date(`${date}T00:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
+    : '';
+  const runLink = (r) =>
+    `<span class="when">${esc(day(r.date))}</span><a href="/activity.html?id=${encodeURIComponent(r.activity_id)}">${esc(r.name || 'Untitled activity')}</a>`;
+  const row = (term, value, problem = false) =>
+    `<dt>${term}</dt><dd${problem ? ' class="problem"' : ''}>${esc(value)}</dd>`;
+
+  // Stored errors are "ExceptionName: message"; the name means nothing here.
+  const plainError = (text) => text.replace(/^\w+: /, '');
+
+  function summaryHtml(r) {
+    return `<dl>
+      ${row('Source', MODES[r.source])}
+      ${row('Last success', stamp(r.last_success))}
+      ${row('Last failure', stamp(r.last_failure))}
+      ${r.last_error ? row('Error', plainError(r.last_error), true) : ''}
+      ${r.garmin_listing_error ? row('Garmin listing', plainError(r.garmin_listing_error), true) : ''}
+      ${row('Health', r.health_reasons.length ? r.health_reasons.join('; ') : 'OK', r.health_reasons.length > 0)}
+    </dl>`;
+  }
+
+  function issuesHtml(r) {
+    if (!r.issues.length) return '<div class="loading">None.</div>';
+    return `<ul>${r.issues.map(i => `<li>
+      ${runLink(i)}
+      <span class="why">${esc(i.reason)}</span>
+      <span class="tried">Last tried ${esc(stamp(i.last_tried_at))}</span>
+      <button type="button" class="filter-btn" data-id="${esc(i.activity_id)}" aria-label="Dismiss the warning for ${esc(i.name || 'this activity')}">Dismiss</button>
+    </li>`).join('')}</ul>`;
+  }
+
+  function recentHtml(r) {
+    if (!r.recent_runs.length) return '<div class="loading">No runs yet.</div>';
+    return `<ul>${r.recent_runs.map(x => `<li>
+      ${runLink(x)}<span class="used">${RECORDINGS[x.recording] || 'Not fetched yet'}</span>
+    </li>`).join('')}</ul>`;
+  }
+
+  function fill(id, html) {
+    const el = document.getElementById(id);
+    try { el.innerHTML = html(); }
+    catch (e) { el.innerHTML = `<div class="error">Could not show this: ${esc(e.message)}</div>`; }
+  }
+
+  async function load() {
+    const res = await getJson('/api/sync/report');
+    if (res.error) {
+      for (const id of ['summary', 'issues', 'recent']) {
+        document.getElementById(id).innerHTML = `<div class="error">Could not load: ${esc(res.error)}</div>`;
+      }
+      return;
+    }
+    const r = res.data;
+    const garminOnly = r.source === 'garmin';
+    document.getElementById('issues-panel').hidden = r.source === 'strava';
+    document.getElementById('recent-panel').hidden = r.source === 'strava';
+    document.getElementById('issues-title').textContent =
+      garminOnly ? 'Activities with missing laps or charts' : 'Runs using Strava’s recording instead of Garmin’s';
+    document.getElementById('issues-hint').textContent = garminOnly
+      ? 'Their Garmin file could not be used. Opening one tries again.'
+      : 'Recent ones are retried by later syncs. Dismiss hides the warning.';
+    fill('summary', () => summaryHtml(r));
+    fill('issues', () => issuesHtml(r));
+    fill('recent', () => recentHtml(r));
+  }
+
+  document.getElementById('issues').addEventListener('click', async (event) => {
+    const button = event.target.closest('button[data-id]');
+    if (!button) return;
+    button.disabled = true;
+    const res = await getJson(`/api/sync/issues/${button.dataset.id}/dismiss`, { method: 'POST' });
+    if (res.error) {
+      button.disabled = false;
+      button.textContent = `Failed: ${res.error}`;
+      return;
+    }
+    await load();
+    window.dispatchEvent(new Event('sync-issues-changed'));
+  });
+
+  load();
+</script>
+</body>
+</html>

@@ -292,7 +292,8 @@ date, or the cut time of tiles uploaded from a local file) and `refresh_suggeste
 
 - **Setup and data mapping:** [`garmin.md`](garmin.md).
 - **Used for:** the activity list (whose summaries carry any description) and
-  each activity's original FIT file (its laps and per-second records), when `MILES_SOURCE=garmin`.
+  each activity's original FIT file (its laps and per-second records), when `MILES_SOURCE=garmin`
+  or `strava+garmin` (which lists activities only to link them and reads only runs' files).
 - **Called:** where Strava would be (`miles-sync`, the Sync button, an activity
   page fetching what it lacks), through `miles/garmin_client.py`.
 - **Policy:** Garmin's Personal API
@@ -313,7 +314,10 @@ date, or the cut time of tiles uploaded from a local file) and `refresh_suggeste
 - **Volume:** one list request per sync (100 activities a page), then one FIT
   download per new run; the FIT file is stored
   (`data/streams/fit/`) and serves both laps and streams. Rows synced from
-  Strava keep their Strava data and are not fetched again.
+  Strava keep their Strava data and are not fetched again. In `strava+garmin`: one list
+  request per sync, one FIT download per new run (replacing its Strava stream
+  request), and at most one retry a day per run under 30 days old whose file
+  could not be used.
 
 ### OpenTopoMap and OpenStreetMap tiles (basemaps, in the browser)
 

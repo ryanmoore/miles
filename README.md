@@ -27,6 +27,9 @@ MILES_SOURCE=garmin
 GARMIN_CONNECT_API_KEY=...
 ```
 
+To keep names, tags and descriptions coming from Strava and take only the recording from
+Garmin, do both setups and set `MILES_SOURCE=strava+garmin`.
+
 Activities already synced from Strava are kept and linked, not duplicated. See
 [`docs/garmin.md`](docs/garmin.md) for what is fetched, how Garmin data maps onto miles, and
 troubleshooting.

@@ -25,8 +25,30 @@ Request policy and volume: [`external-services.md`](external-services.md#garmin-
 4. Sync as usual: `uv run miles-sync`, the Sync button, or the scheduler's
    `POST /api/sync?history=true`. No `miles-auth` step is needed.
 
-`MILES_SOURCE` defaults to `strava`. Any value other than `strava` or `garmin`
-fails the sync with a message naming the variable.
+`MILES_SOURCE` defaults to `strava`. Any value other than `strava`, `garmin` or
+`strava+garmin` fails the sync with a message naming the variable.
+
+## Strava with Garmin's recordings
+
+`MILES_SOURCE=strava+garmin` keeps Strava as the source of activities, names,
+run-type tags, gear, descriptions and laps, and builds each run's per-second
+streams from its Garmin FIT file. It needs both the Strava credentials and
+`GARMIN_CONNECT_API_KEY`. The key alone changes nothing.
+
+- A sync lists Strava, then Garmin over the same dates, and only links the two
+  (activities starting within 2 minutes of each other). Garmin never adds or
+  renames an activity.
+- A run falls back to Strava's streams when there is no Garmin match, the file
+  cannot be fetched or read, or its length differs from Strava's by more than 2%
+  (the run was trimmed or edited there). The **Sync status** page (`/sync.html`)
+  lists these with the reason; the nav shows a warning until they are dismissed
+  or fixed.
+- Runs under 30 days old are retried by later syncs, at most once a day.
+- Runs whose Strava streams were fetched before the switch keep them. An
+  incremental sync lists only the last 30 days or so from Garmin; `miles-sync
+  --full` links the older history.
+
+The rest of this page describes `garmin`, where Garmin is the only source.
 
 ## What a sync fetches
 
@@ -117,7 +139,7 @@ their own.
 | `GarminHttpError: Garmin token request answered 401` (or 403) | The key was revoked or mistyped | Create a new key and replace it in `.env` |
 | `/api/health`: "Garmin rejected the credentials (401); check GARMIN_CONNECT_API_KEY" | A request was refused after the last successful sync | As above; the reason clears after the next successful sync |
 | `/api/health`: "garmin answered 429 in the last 24 h" | Garmin throttled a request | Nothing to do; the next sync carries on |
-| A run shows no laps or charts | Its FIT download has not happened yet, or failed | Open the activity page (it fetches what is missing) or run a sync; failures are in the log and `terrain_backfill_failures` |
+| A run shows no laps or charts | Its FIT download has not happened yet, or failed | The Sync status page says why. Open the activity page (it tries again) or run a sync; a failed file is retried once a day for 30 days |
 | A new activity duplicates an old Strava one | Their start times differ by more than 2 minutes (edited start, or a manual upload) | Delete one row, or set `garmin_activity_id` on the Strava row by hand |
 
 The request ledger (`get_outbound_requests`, `/metrics`) counts every Garmin

@@ -56,6 +56,21 @@ notes, plan links, HR flags.
   allowance headers: one request a second, one 15-minute wait on a 429, and a
   page never waits (`garmin_budget.py`). Strava's reserve logic stays Strava's.
 
+## Combined mode (`strava+garmin`)
+
+For an athlete who names, tags and describes runs in Strava and wants Garmin
+only for the recording, neither single source is enough. In `strava+garmin`,
+Strava is the source as before (rows, ids, names, tags, gear, descriptions,
+laps), Garmin's listing only links rows to their twins, and a linked run's
+streams come from its FIT file instead of Strava's streams request.
+
+- **Opt-in by name.** A Garmin key alone changes nothing.
+- **Strava is the fallback, visibly.** A Garmin failure never fails or delays a
+  sync, and each run left on Strava's recording says why in the UI. Only a
+  failed listing is a health reason, since health feeds uptime monitors.
+- **Strava wins on length.** A FIT file whose distance differs means the run was
+  trimmed or edited there.
+
 ## Consequences
 
 - Run types: Garmin's only tag is a "Race" event type. Other runs fall back to

@@ -171,7 +171,10 @@ def run_backfill(
                     continue
                 if raw is None:
                     # Recorded through the other source: this one has no copy.
-                    terrain.record_failure(conn, activity_id, 404, f"{source.label()} has no copy of this activity")
+                    # In strava+garmin a Garmin-created row's file may work
+                    # later, so it stays queued.
+                    if not source.is_combined():
+                        terrain.record_failure(conn, activity_id, 404, f"{source.label()} has no copy of this activity")
                     break
             if raw is None:
                 continue

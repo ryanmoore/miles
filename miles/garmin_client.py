@@ -63,9 +63,10 @@ LAP_ID_FACTOR = 1000
 # Samples slower than this are not "moving" (Strava's moving stream).
 MOVING_SPEED_MPS = 0.5
 # Strava's smoothing, reproduced (checked against the same run through both):
-# velocity_smooth is distance over time across the trailing VELOCITY_WINDOW
-# samples, grade_smooth the grade across GRADE_HALF_WINDOW samples either side.
-VELOCITY_WINDOW = 5
+# velocity_smooth is distance over time since the last sample at least
+# VELOCITY_WINDOW_S seconds earlier, grade_smooth the grade across
+# GRADE_HALF_WINDOW samples either side.
+VELOCITY_WINDOW_S = 5
 GRADE_HALF_WINDOW = 2
 # Shortest horizontal run, in meters, a grade is computed over.
 GRADE_MIN_RUN_M = 1.0
@@ -452,11 +453,15 @@ def _filled(values: list[float | None]) -> list[float | None]:
 
 
 def _velocity_smooth(time_s: list[int], distance: list[float | None]) -> list[float | None]:
-    """Speed per sample over the trailing VELOCITY_WINDOW samples, as Strava's
-    velocity_smooth (FIT files carry the device's own speed instead)."""
+    """Speed per sample since the last sample at least VELOCITY_WINDOW_S
+    earlier, as Strava's velocity_smooth (FIT files carry the device's own
+    speed instead). Counted in time because a watch may record a sample every
+    few seconds rather than every second."""
     out: list[float | None] = []
+    j = 0
     for i in range(len(time_s)):
-        j = max(0, i - VELOCITY_WINDOW)
+        while j + 1 < i and time_s[i] - time_s[j + 1] >= VELOCITY_WINDOW_S:
+            j += 1
         d_i, d_j, dt = distance[i], distance[j], time_s[i] - time_s[j]
         out.append(round((d_i - d_j) / dt, 2) if d_i is not None and d_j is not None and dt > 0 else 0.0)
     return out

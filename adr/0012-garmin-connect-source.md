@@ -40,7 +40,7 @@ notes, plan links, HR flags.
   and per-second records. It is stored (`streams.fit_path`) and converted to
   rows in the shapes miles already reads: `LapRow`, and stream JSON shaped like
   Strava's. Strava's `velocity_smooth` and `grade_smooth` are reproduced
-  (trailing 5-sample speed, ±2-sample grade; checked against a run synced
+  (trailing 5-second speed, ±2-sample grade; checked against a run synced
   through both), so pace charts, GAP and the terrain model read Garmin runs the
   way they read Strava runs. Summary fields follow Strava's conventions too
   (sport names, speed over moving time, one-foot cadence).

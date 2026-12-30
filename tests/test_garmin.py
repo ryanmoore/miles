@@ -228,10 +228,16 @@ def test_streams_come_from_the_fit_records_with_stravas_smoothing() -> None:
     assert "heartrate" not in raw  # no strap, no stream (as Strava leaves it out)
     df = streams._build_dataframe(streams._raw_to_dict(raw))
     assert df["time_s"].tolist() == list(range(12))
-    assert df["velocity_smooth_mps"].iloc[7] == 3.0  # trailing 5 samples: 15 m in 5 s
+    assert df["velocity_smooth_mps"].iloc[7] == 3.0  # trailing 5 seconds: 15 m in 5 s
     assert df["grade_smooth"].iloc[6] == 10.0  # 1.2 m up over 12 m
     assert df["lat"].iloc[0] == pytest.approx(35.0) and df["lng"].iloc[0] == pytest.approx(136.0)
     assert bool(df["moving"].iloc[7])
+
+
+def test_speed_is_smoothed_over_seconds_when_the_watch_records_every_few_seconds() -> None:
+    records = [{"timestamp": 1000 + t, "distance": float(d)} for t, d in ((0, 0), (4, 8), (8, 16), (12, 36), (13, 41))]
+    speed = garmin_client.streams_from_fit({"record_mesgs": records})["velocity_smooth"]["data"]
+    assert speed == [0.0, 2.0, 2.0, 3.5, 5.0]
 
 
 def test_an_encoded_polyline_matches_googles_reference_example() -> None:

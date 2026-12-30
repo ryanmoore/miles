@@ -76,7 +76,7 @@ The rest of this page describes `garmin`, where Garmin is the only source.
 | `movingDuration` / `elapsedDuration` | `moving_time_s` / `elapsed_time_s`; with no distance (climbing, strength...) moving time is the elapsed time, as Strava counts it (Garmin reports 0 for a climb) |
 | steps per minute ÷ 2 | `average_cadence` (one foot, like Strava) |
 | FIT lap messages | laps, indexed from 0; `lap_id` = Garmin id × 1000 + index |
-| FIT records | streams in Strava's shape. `velocity_smooth` and `grade_smooth` are computed the way Strava computes them (trailing 5-sample speed, ±2-sample grade); on a run synced through both, every stream matched Strava's to rounding |
+| FIT records | streams in Strava's shape. `velocity_smooth` and `grade_smooth` are computed the way Strava computes them (trailing 5-second speed, ±2-sample grade); on a run synced through both, every stream matched Strava's to rounding |
 | activity URL | `https://connect.garmin.com/modern/activity/<id>` (the page shows "View on Garmin Connect") |
 
 Two habits change:

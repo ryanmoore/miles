@@ -19,13 +19,15 @@ import logging
 import os
 import sqlite3
 from collections.abc import Callable, Iterable, Mapping
+from datetime import date
 from typing import Literal, Protocol, TypeVar
 
 from stravalib.exc import Fault
 
-from . import db, garmin_budget, garmin_client, strava_budget, strava_client
+from . import db, garmin_budget, garmin_client, plan, strava_budget, strava_client
 from .db import ActivityRow, LapRow
 from .errors import GarminHttpError, SourceNotConfiguredError
+from .races import RUN_SPORT_TYPES
 
 _logger = logging.getLogger(__name__)
 
@@ -160,7 +162,8 @@ def resolve_garmin_listing(conn: sqlite3.Connection, summaries: Iterable[Mapping
     here), is left out: that row keeps its Strava data. Rows created from
     Garmin are returned to be refreshed, new activities to be inserted with
     their Garmin id as activity_id (link_garmin_rows stamps them after the
-    upsert)."""
+    upsert). Runs are named for the session the plan expected that day
+    (name_planned_runs)."""
     rows: list[ActivityRow] = []
     linked = 0
     for summary in summaries:
@@ -184,7 +187,28 @@ def resolve_garmin_listing(conn: sqlite3.Connection, summaries: Iterable[Mapping
     conn.commit()
     if linked:
         _logger.info("Linked %s stored activities to their Garmin twins.", linked)
+    name_planned_runs(conn, rows)
     return rows
+
+
+def name_planned_runs(conn: sqlite3.Connection, rows: list[ActivityRow]) -> None:
+    """Replace Garmin's names (a place and the sport, "千種区 ラン") on the runs
+    among rows with the titles of the run sessions planned for their day
+    (plan.planned_run_titles). With fewer sessions than runs the longest runs
+    take them, paired with the sessions in start order. Runs on a day no plan
+    covers keep Garmin's name; a name edited in miles is kept by the upsert.
+    Garmin's own name stays in raw_json."""
+    by_day: dict[str, list[ActivityRow]] = {}
+    for row in rows:
+        if row["sport_type"] in RUN_SPORT_TYPES and row["start_date"]:
+            by_day.setdefault(row["start_date"][:10], []).append(row)
+    for day, runs in by_day.items():
+        titles = plan.planned_run_titles(conn, date.fromisoformat(day))
+        if not titles:
+            continue
+        longest = sorted(runs, key=lambda r: r["distance_m"] or 0.0, reverse=True)[: len(titles)]
+        for row, title in zip(sorted(longest, key=lambda r: r["start_date"] or ""), titles):
+            row["name"] = title
 
 
 def link_garmin_rows(conn: sqlite3.Connection, rows: Iterable[ActivityRow]) -> None:

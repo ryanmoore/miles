@@ -51,6 +51,7 @@ fails the sync with a message naming the variable.
 | `eventType` "race" | `workout_type` 1 (race). Garmin has no long-run or workout tag: other runs are inferred, as untagged Strava runs are |
 | `startTimeLocal` / `startTimeGMT` | `start_date` (local wall time) / the UTC start that weather and twin matching use |
 | `distance / movingDuration` | `average_speed_mps` (over moving time, like Strava; Garmin's own average is over elapsed time) |
+| `movingDuration` / `elapsedDuration` | `moving_time_s` / `elapsed_time_s`; with no distance (climbing, strength...) moving time is the elapsed time, as Strava counts it (Garmin reports 0 for a climb) |
 | steps per minute ÷ 2 | `average_cadence` (one foot, like Strava) |
 | FIT lap messages | laps, indexed from 0; `lap_id` = Garmin id × 1000 + index |
 | FIT records | streams in Strava's shape. `velocity_smooth` and `grade_smooth` are computed the way Strava computes them (trailing 5-sample speed, ±2-sample grade); on a run synced through both, every stream matched Strava's to rounding |
@@ -61,8 +62,15 @@ Two habits change:
 - **Run types.** Mark races as a "Race" event in Garmin Connect, or tag any run
   on its activity page in miles. The run-type box there works for every activity.
 - **Names.** Workout labels (LT, Tempo, MP Flux...) are read from names, and
-  Garmin names activities after the place ("千種区 ラン"). Rename the activity in
-  miles (Edit, beside the title) or in Garmin Connect. A rename in miles
+  Garmin names activities after the place ("千種区 ラン"). So a run on a day the
+  training plan covers is stored under the planned session's title ("LT: 3 x 10
+  min"; an untitled session by its slot: "Easy run", "Long run"), from the
+  committed version that governed that week. With more runs than sessions that
+  day, the longest take the titles. A run on an unplanned day keeps Garmin's
+  name, and Garmin's own name stays in `raw_json`. Each sync re-applies this to
+  the last 30 days' listing, so a plan revised later renames those runs too;
+  `--full` applies it to the whole history. Rename the activity in miles (Edit,
+  beside the title) to override it: a rename in miles is never overwritten,
   re-labels the workout and re-derives straight away.
 
 ## Activities already synced from Strava

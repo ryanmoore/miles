@@ -339,8 +339,11 @@ def row_from_summary(summary: Mapping[str, object]) -> ActivityRow:
     local = summary.get("startTimeLocal")
     start_date = local.replace(" ", "T") if isinstance(local, str) and local else None
     distance = _num(summary.get("distance"))
-    moving = _num(summary.get("movingDuration"))
     elapsed = _num(summary.get("elapsedDuration")) or _num(summary.get("duration"))
+    # Garmin's moving time is 0 for a climb and partial for strength work;
+    # Strava counts the whole of an activity with no distance as moving.
+    moving = _num(summary.get("movingDuration")) if distance else None
+    moving = moving or elapsed
     # Strava's average speed is over moving time; Garmin's over elapsed time.
     average_speed = distance / moving if distance is not None and moving else _num(summary.get("averageSpeed"))
     cadence: float | None = None

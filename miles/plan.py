@@ -491,6 +491,32 @@ def current_version_for_week(
     return get_version(conn, chosen["version_id"])
 
 
+# Names for a planned run session with no title of its own.
+_SLOT_TITLES: dict[str, str] = {"easy": "Easy run", "workout": "Workout", "long": "Long run", "race": "Race"}
+
+
+def planned_run_titles(conn: sqlite3.Connection, day: date) -> list[str]:
+    """Titles of the run sessions planned for `day`, in seq order, from the
+    committed version that governed its week (current_version_for_week) in the
+    active or completed plan holding that week; a session without a title is
+    named for its slot. Empty when no plan covers the day or it plans no run
+    (rest and supplementary days are not runs)."""
+    monday = monday_of(day)
+    week = monday.isoformat()
+    for p in list_plans(conn, "p.status IN ('active', 'completed')"):
+        if p["first_week"] is None or p["last_week"] is None or not p["first_week"] <= week <= p["last_week"]:
+            continue
+        bundle = current_version_for_week(conn, p["plan_id"], monday)
+        if bundle is None:
+            continue
+        return [
+            d["title"] or _SLOT_TITLES[d["slot"]]
+            for d in bundle["days"]
+            if d["date"] == day.isoformat() and d["slot"] in MILEAGE_SLOTS
+        ]
+    return []
+
+
 # --- completion (auto-complete + retrospective support) ---------------------
 
 def find_completing_race(conn: sqlite3.Connection, plan_row: PlanRow) -> RaceMatch | None:

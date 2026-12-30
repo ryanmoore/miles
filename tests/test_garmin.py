@@ -7,7 +7,7 @@ import pytest
 import requests
 from helpers import activity_row
 
-from miles import db, garmin_budget, garmin_client, source, streams, sync
+from miles import db, garmin_budget, garmin_client, plan, source, streams, sync
 from miles.errors import GarminAllowanceLowError, GarminHttpError, SourceNotConfiguredError
 
 GARMIN_ID = 25440100273
@@ -56,6 +56,18 @@ def test_a_summary_becomes_a_strava_shaped_row() -> None:
     assert json.loads(row["raw_json"])["startTimeGMT"] == "2026-12-19 06:34:09"
 
 
+def test_an_activity_with_no_distance_counts_its_whole_time_as_moving() -> None:
+    climb = garmin_client.row_from_summary(_summary(
+        activityType={"typeKey": "indoor_climbing"}, distance=None,
+        duration=6543.5, elapsedDuration=6543.5, movingDuration=0.0))
+    assert (climb["moving_time_s"], climb["elapsed_time_s"]) == (6544, 6544)
+    lift = garmin_client.row_from_summary(_summary(
+        activityType={"typeKey": "strength_training"}, distance=0.0,
+        duration=1675.6, elapsedDuration=1675.6, movingDuration=842.0))
+    assert lift["moving_time_s"] == 1676  # as Strava counts it
+    assert lift["average_speed_mps"] == 0.0
+
+
 def test_the_race_event_type_tags_a_race_and_unmapped_types_are_camel_cased() -> None:
     race = garmin_client.row_from_summary(_summary(eventType={"typeKey": "race"}))
     assert (race["workout_type"], race["run_type"]) == (1, "race")
@@ -92,6 +104,45 @@ def test_a_new_activity_is_stored_under_its_garmin_id_and_refreshed_by_later_lis
     renamed = source.resolve_garmin_listing(conn, [_summary(activityName="Tempo 3mi")])
     db.upsert_activities(conn, renamed)
     assert conn.execute("SELECT name FROM activities WHERE activity_id = ?", [GARMIN_ID]).fetchone()[0] == "Tempo 3mi"
+
+
+def _plan_week_of_dec_14(conn: sqlite3.Connection, days: list[plan.DayInput]) -> int:
+    plan_id, version_id = plan.start_plan_draft(conn, title="Winter")
+    miles = sum(d.get("target_miles") or 0.0 for d in days)
+    plan.upsert_draft_weeks(conn, version_id, [{"week_start": "2026-12-14", "target_miles": miles, "target_workouts": 1, "phase": "base"}])
+    plan.upsert_draft_days(conn, version_id, days)
+    plan.commit_plan(conn, plan_id, note="ok")
+    return plan_id
+
+
+def test_a_garmin_run_is_named_for_the_session_planned_that_day(conn: sqlite3.Connection) -> None:
+    _plan_week_of_dec_14(conn, [
+        {"date": "2026-12-19", "slot": "workout", "title": "LT: 3 x 10 min", "target_miles": 7.0},
+        {"date": "2026-12-20", "slot": "long", "target_miles": 14.0},
+        {"date": "2026-12-18", "slot": "supplementary", "title": "Lift", "target": {"kind": "strength"}},
+    ])
+    rows = source.resolve_garmin_listing(conn, [
+        _summary(),
+        _summary(GARMIN_ID + 1, gmt="2026-12-20 06:00:00", startTimeLocal="2026-12-20 15:00:00"),
+        _summary(GARMIN_ID + 2, gmt="2026-12-18 06:00:00", startTimeLocal="2026-12-18 15:00:00"),
+        _summary(GARMIN_ID + 3, gmt="2026-12-21 06:00:00", startTimeLocal="2026-12-21 15:00:00"),
+    ])
+    assert [r["name"] for r in rows] == ["LT: 3 x 10 min", "Long run", "千種区 ラン", "千種区 ラン"]
+
+    db.upsert_activities(conn, rows)
+    source.link_garmin_rows(conn, rows)
+    conn.execute("UPDATE activities SET name = 'Hills', name_edited_at = '2026-12-19' WHERE activity_id = ?", [GARMIN_ID])
+    db.upsert_activities(conn, source.resolve_garmin_listing(conn, [_summary()]))
+    assert conn.execute("SELECT name FROM activities WHERE activity_id = ?", [GARMIN_ID]).fetchone()[0] == "Hills"
+
+
+def test_with_more_runs_than_sessions_the_longest_takes_the_planned_name(conn: sqlite3.Connection) -> None:
+    _plan_week_of_dec_14(conn, [{"date": "2026-12-19", "slot": "easy", "title": "Easy + strides", "target_miles": 5.0}])
+    rows = source.resolve_garmin_listing(conn, [
+        _summary(),
+        _summary(GARMIN_ID + 1, gmt="2026-12-19 09:00:00", startTimeLocal="2026-12-19 18:00:00", distance=1600.0),
+    ])
+    assert [r["name"] for r in rows] == ["Easy + strides", "千種区 ラン"]
 
 
 def test_a_strava_listing_leaves_out_activities_already_stored_from_garmin(conn: sqlite3.Connection) -> None:
